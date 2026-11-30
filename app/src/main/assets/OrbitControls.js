@@ -826,9 +826,39 @@ class OrbitControls extends EventDispatcher {
 
 			if ( scope.enabled === false ) return;
 
+			// v2.1.1 A修复：pointerup 可能整个丢失（系统手势抢占/来电/通知栏下拉），
+			// 此时 pointers 里残留永不释放的旧指针，pointers.length !== 0 恒成立，
+			// 后续按下不再注册 pointermove，旋转永久失效（只能重启应用）。
+			// 按 timeStamp 判定陈旧（>600ms 无更新的旧指针）后清除；
+			// 双指缩放的两指按下间隔远小于 600ms，不受影响。
+			if ( pointers.length > 0 ) {
+
+				const _nowTs = event.timeStamp || Date.now();
+				let _hasFresh = false;
+
+				for ( let _i = 0; _i < pointers.length; _i ++ ) {
+
+					const _ts = pointers[ _i ].timeStamp || 0;
+					if ( _nowTs - _ts < 600 ) { _hasFresh = true; break; }
+
+				}
+
+				if ( _hasFresh === false ) {
+
+					pointers.length = 0;
+
+					for ( const _k in pointerPositions ) delete pointerPositions[ _k ];
+
+					state = STATE.NONE;
+
+				}
+
+			}
 			if ( pointers.length === 0 ) {
 
-				scope.domElement.setPointerCapture( event.pointerId );
+				// v2.1.1 A修复：pointerId 已失效时 setPointerCapture 会抛 DOMException，
+				// 抛在 onPointerDown 首部会让整次按下作废，必须吞掉异常继续走正常流程。
+				try { scope.domElement.setPointerCapture( event.pointerId ); } catch ( e ) { }
 
 				scope.domElement.addEventListener( 'pointermove', onPointerMove );
 				scope.domElement.addEventListener( 'pointerup', onPointerUp );
@@ -888,7 +918,23 @@ class OrbitControls extends EventDispatcher {
 
 		function onPointerCancel( event ) {
 
+			// v2.1.1 A修复：pointercancel 必须做与 pointerup 同等的收尾，
+			// 否则 pointers/state/pointer capture/监听器会残留，导致后续所有指针按下
+			// 因 pointers.length !== 0 而不再注册 pointermove，旋转永久失效（只能重启应用）。
 			removePointer( event );
+
+			if ( pointers.length === 0 ) {
+
+				try { scope.domElement.releasePointerCapture( event.pointerId ); } catch ( e ) { }
+
+				scope.domElement.removeEventListener( 'pointermove', onPointerMove );
+				scope.domElement.removeEventListener( 'pointerup', onPointerUp );
+
+			}
+
+			state = STATE.NONE;
+
+			scope.dispatchEvent( _endEvent );
 
 		}
 
@@ -1246,6 +1292,21 @@ class OrbitControls extends EventDispatcher {
 		// force an update at start
 
 		this.update();
+
+		// v2.1.1 A修复：外部（index.html 看门狗）可强制复位手势状态机。
+		// 用于 pointerup/pointercancel 丢失后 pointers 残留、state 卡死导致旋转永久失效的场景。
+		this.resetPointerState = function () {
+
+			pointers.length = 0;
+
+			for ( const _k in pointerPositions ) delete pointerPositions[ _k ];
+
+			state = STATE.NONE;
+
+			try { scope.domElement.removeEventListener( 'pointermove', onPointerMove ); } catch ( e ) { }
+			try { scope.domElement.removeEventListener( 'pointerup', onPointerUp ); } catch ( e ) { }
+
+		};
 
 	}
 

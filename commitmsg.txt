@@ -1,0 +1,12 @@
+feat(map): 建立 P7Show_map 分支基线（当前版本源码快照）
+
+- 新增小地图链路：MinimapBridge / MiniMapRxService / MmDeployer / MmRpcDeployer
+  部署改走 FTP 2221 投送 mminstall.sh + 30510 RPC 执行，MeterRpc 不再 shutdownOutput、按帧长读满
+- 新增 SR 场景识别资源与部署器：SrBinDeployer / SrChejiDeployer / SrDeployer / SrReceiverService / SrFrame
+- 新增 sr_p2 部署脚本与 dist（srbridge / miniprobe，含 Go 源码）
+- 保留 legacy_30510 历史实现（assets/p7show_minimap_grab_30510.sh、MinimapRpcClient 等）
+- 新增 docs 小地图改造记录
+- 移除旧灯光 SDK（com.xlsyn.light、LightSdkController、jniLibs/liblight.so）与旧模型 myp7mod.glb
+- 车模资源切换为 p7biglight.glb，补充 SR 目标模型与 HDR 天空盒
+
+说明：本分支为地图相关功能的开发分支，功能尚未完善。

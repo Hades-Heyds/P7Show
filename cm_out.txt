@@ -1,0 +1,26 @@
+Unstaged changes after reset:
+M	README.md
+M	app/build.gradle
+M	app/src/main/AndroidManifest.xml
+M	app/src/main/assets/OrbitControls.js
+M	app/src/main/assets/index.html
+D	app/src/main/assets/myp7mod.glb
+M	app/src/main/java/com/show/p7/AdbClient.java
+D	app/src/main/java/com/show/p7/LightSdkController.java
+M	app/src/main/java/com/show/p7/MainActivity.java
+D	app/src/main/java/com/xlsyn/light/LightConstant.java
+D	app/src/main/java/com/xlsyn/light/LightHandler.java
+D	app/src/main/java/com/xlsyn/light/NativeUtils.java
+D	app/src/main/java/com/xlsyn/light/bean/CrossTli.java
+D	app/src/main/java/com/xlsyn/light/bean/GWInfoResult.java
+D	app/src/main/java/com/xlsyn/light/bean/GuideInfoResult.java
+D	app/src/main/java/com/xlsyn/light/bean/IntervalInfoResult.java
+D	app/src/main/java/com/xlsyn/light/bean/LLPoint.java
+D	app/src/main/java/com/xlsyn/light/bean/LightInfoResult.java
+D	app/src/main/java/com/xlsyn/light/bean/LightPhase.java
+D	app/src/main/java/com/xlsyn/light/bean/TrafficEvent.java
+D	app/src/main/jniLibs/arm64-v8a/liblight.so
+D	app/src/main/jniLibs/armeabi-v7a/liblight.so
+D	app/src/main/jniLibs/armeabi/liblight.so
+D	app/src/main/jniLibs/x86/liblight.so
+D	app/src/main/jniLibs/x86_64/liblight.so

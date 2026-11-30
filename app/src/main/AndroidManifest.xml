@@ -3,16 +3,30 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- 车机歌词读取：XuiServiceManager -> IXUIService -> IMediaCenter 所需权限 -->
     <uses-permission android:name="com.xiaopeng.xuimanager.permission.XUI_MEDIACENTER" />
+    <!-- beta35：后台悬浮窗（P7 SHOW 不在前台时显示名称 + 电量条，点击拉回前台） -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- v2.2.6-beta5：仪表 SR 取数（7000 端口常驻监听前台服务 + 开机自启） -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- v2.2.18-mmbig：targetSdk 36 下包可见性受限，需显式声明才能查询/启动车机系统地图 -->
+    <queries>
+        <package android:name="com.xiaopeng.montecarlo" />
+    </queries>
 
     <application
+        android:name="com.show.p7.P7App"
         android:allowBackup="true"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.P7Show">
 
@@ -40,6 +54,47 @@
                 android:name="com.xiaopeng.metadata.task.screens"
                 android:value="ivi" />
         </activity>
+
+        <!-- v2.2.0：通知使用权持有者。它不是用来读通知内容的，只作为 MediaSessionManager.getActiveSessions()
+             的调用凭证（文档 §9.5 纪律 6：该接口必须传入"已获授权的 NotificationListenerService 组件名"，
+             否则抛 SecurityException；此权限不需要系统签名，仅需用户在设置里勾选一次）。
+             额外副产物：缓存最近一条媒体通知的标题/正文，供拿不到 lyricInfo 时做最后兜底。 -->
+        <service
+            android:name="com.show.p7.P7NotificationListener"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- v2.2.6-beta5 建立 / v2.2.11-mmsr 扩展：仪表链路接收服务（ServerSocket:7000 常驻前台服务，
+             START_STICKY）。同一个端口既收 SR 文本帧，也收 "MMF <len>" + JPEG 小地图帧。 -->
+        <service
+            android:name="com.show.p7.SrReceiverService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- v2.2.17-mmrpc：仪表小地图专用接收服务（ServerSocket:9999 前台常驻，START_STICKY）。
+             取图链路已改为「仪表 30510 RPC 部署 + 车机 9999 被动收帧」的裸 JPEG 帧，
+             与 SR 的 7000 文本通道彻底解耦，互不抢占端口。 -->
+        <service
+            android:name="com.show.p7.MiniMapRxService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- v2.2.6-beta5：车机开机自启 —— 拉起 SrReceiverService -->
+        <receiver
+            android:name="com.show.p7.SrBootReceiver"
+            android:exported="true"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 </manifest>

@@ -10,9 +10,45 @@ android {
         applicationId "com.xpeng.p7show"
         minSdk 26
         targetSdk 36
-        // 正式版本迭代：v1.17 -> v1.18（修复场景4 晨间4K 背景不生效：重新生成 morning001b_4k.hdr）
-        versionCode 102
-        versionName "2.0.3"
+        // 版本历史（精简，完整记录见 docs/）：
+        //   v2.2.6-beta5   仪表 SR 取数链路（1000 帧接收服务 + 30510 RPC 部署）
+        //   v2.2.6-beta17  SR v4 协议改造（KEY=VALUE 切帧解析 + AG 门控 + 探针版本化部署）
+        //   v2.2.8-beta4   集成仪表小地图读取链路（MinimapRpcClient 30510 RPC + MinimapBridge JS 桥 + assets 采集脚本）
+        //   v2.2.8-beta5   修复 30510 部署失败（双模式收发 + 分阶段回执 + 失败明细）
+        //   v2.2.8-beta7   小地图帧提速（脚本 v2：ADDR 快速路径 + 块扫描兜底）
+        //   v2.2.9-beta8   修复脚本 SOI 地址偏移导致 ERR=SHORT；桌面地图改默认开启
+        //   v2.2.9-beta10  P0 实测修复：ECluster 无 cmdline 与 pidof 时脚本 pick_pid 三级兜底
+        //   v2.2.9-beta11  小地图改为固定堆叠（贴时间日期模块下方、默认开启、移除上下滑手势）；日志弹窗改为设置页入口
+        //   v2.2.9-beta12  修复地图卡始终不可见（时钟容器宽度为 0 使 measure 失败、mmCard opacity 卡在 0）+ 强制常开；
+        //                  前盖/后尾箱改为按实车标定真值判据（BONNET 0/1、TRUNKAJAR 0/2），取消首帧锁基线猜测
+        //   v2.2.11-mmsr   小地图与 SR 合并为同一条链路：同端口 7000、同 SrReceiverService、同 /data/sr、同 srboot 自启；
+        //                  新增 mmframe.sh（复刻 srframe.sh 骨架 + mmgrab 取帧算法）、mmstream.sh 改造为 srstream 同款；
+        //                  7003 服务下线
+        //   v2.2.9-beta13  前盖止血：BCM_BONNET 事件恒 1 次、关闭不上报，lastEvent 粘在 [1] 导致永久显示开，
+        //                  暂一律判关（BONNET_READY=false），等关闭态真值标定后恢复
+        //   v2.2.12-mmsr   设置抽屉首屏新增部署入口组： 「部署 SR」与「部署小地图」并排成组置于
+        //                  开源声明区上方、抽屉一打开即见；小地图按钮文案由「部署地图读取」改为「部署小地图」，
+        //                  点击链路不变（window.__MINIMAP.deploy → MmDeployer 投送 mmframe.sh/mmstream.sh 到 /data/sr
+        //                  + srboot.sh 追加自启块并回读 MD5）；「一键还原」「桌面地图」开关位置顺延，其余按钮未动
+        //   v2.2.13-mmsr   部署入口改为三个独立整行按钮（彻底排除并排布局被压缩/看不见的风险）：
+        //                  顺序「部署小地图」→「部署 SR」→「一键还原」，均 width:100%、flex:0 0 auto 不参与收缩；
+        //                  「部署小地图」加青色描边 + 内发光，抽屉一打开即可一眼识别；抽屉标题常驻版本号「设置 · 2.2.13」；
+        //                  按钮 id 与点击链路完全未改（drawerMinimapDeployBtn → AndroidMinimapBridge.deploy → MmDeployer
+        //                  投送 mmframe.sh/mmstream.sh 到 /data/sr + srboot.sh 追加自启块并回读 MD5）
+        //   v2.2.14-mmsr   修复「部署小地图」按钮运行时不显示：
+        //                  ① MinimapBridge 的 start/stop/status/probe/deploy/selfTest 补 @JavascriptInterface，
+        //                    否则 WebView 侧 window.AndroidMinimapBridge 上方法不可见，前端判定桥缺失；
+        //                  ② index.html 桥缺失时不再 btn.style.display=none 隐藏按钮，改为按钮恒定可见、
+        //                    点击时日志提示「原生桥未就绪」，浏览器预览也能看到入口；
+        //                  ③ MainActivity 在 WebView 初始化后注入 addJavascriptInterface(new MinimapBridge(this, webView), "AndroidMinimapBridge")；
+        //                  抽屉标题同步「设置 · 2.2.14」
+        //   v2.2.22-mmhttp   取帧不截断（按 SOI/EOI 严格裁剪、帧长上下限、全堆回退扫描）+
+        //                  投递改本机 HTTP 直取（127.0.0.1:9998/latest.jpg，不走 base64/evaluateJavascript，
+        //                  WebView 用 <img> 由网络栈拉取解码）→ 解锁 5fps；桥新增 startFast(200) 毫秒节拍；
+        //                  设置抽屉新增「清除链路」（AndroidMinimapBridge.cleanMinimap → mminstall.sh --clean，
+        //                  杀 mmgrab/mmboot、删 /data/p7assist 脚本与日志、清自启块）
+        versionCode 284
+        versionName "2.2.24-cleanfix"
     }
 
     buildTypes {
@@ -28,11 +64,18 @@ android {
     }
 
     androidResources {
-        noCompress += ['glb', 'ktx', 'ktx2']
+        // srbridge / srfwd 为无扩展名的 ELF，必须不压缩；glb、ktx 同理
+        noCompress += ['glb', 'ktx', 'ktx2', 'srbridge', 'srfwd']
+    }
+
+    sourceSets {
+        main {
+            java {
+                exclude 'com/show/p7/.backup/**'
+            }
+        }
     }
 }
 
 dependencies {
-    // 全部资源本地化，无外部依赖；WebView 由系统提供
-    // 方案A：已回退 Three.js 渲染，移除 Filament 原生渲染依赖（filament-android / gltfio-android / filament-utils-android）
 }

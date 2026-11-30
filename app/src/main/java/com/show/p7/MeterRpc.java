@@ -1,0 +1,409 @@
+package com.show.p7;
+
+import android.util.Log;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.nio.charset.Charset;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 仪表 30510 RPC 客户端（裸 TCP root shell 通道）。
+ *
+ * <p>契约（技术文档 §4.5）：
+ * <pre>
+ * 请求帧 = 16 字节头 + Protobuf payload
+ *   header : magic(0x0101) version(0x0211) total_len(大端) type(0x7E71) flag(1) tail(01 00 00 00)
+ *   payload: field1 = inner( message{ field1 = varint txid } )
+ *            field2 = "shell"
+ *            field2 = 命令字符串
+ * 写完 frame 后<b>禁止关闭写端</b>（不要 shutdownOutput）：仪表 daemon 一旦读到 FIN
+ * 就不再回包，读到的 raw 恒为 0 字节。写端必须保持打开，靠响应头 total_len 读满一帧：
+ * 读 16 字节头 → body_len = total_len - 8 → readFully 读满 body，不依赖 EOF 判帧。
+ * 响应丢弃前 16 字节，剩余按 tag&gt;&gt;3==3 取 stdout、tag&gt;&gt;3==2 递归覆盖；
+ * 响应 &lt; 17 字节视为空。
+ *
+ * 该契约由 2026-11-29 四组对照实验确认（见《P7Show_30510 四组实验核实报告》）：
+ * 精确帧 + 立即 EOF（等效 shutdownOutput）raw_len=0；同构帧不 shutdown 读满 raw_len=88
+ * 且含 RPC_OK/uid=0(root)。旧契约「发送完必须 shutdownOutput 发 FIN」已被实测证伪。
+ * </pre>
+ *
+ * <p>约束：
+ * <ul>
+ *   <li>txid 必须全局单调递增且不复用（重复 txid 命中服务端空缓存返回 0 字节，需重启仪表才能解除回放）；</li>
+ *   <li>30510 为串行服务，本类所有请求串行化，禁止并发。</li>
+ * </ul>
+ */
+public final class MeterRpc {
+
+    public static final String TAG = "MeterRpc";
+
+    /** 仪表固定地址（与车机同网段，文档 §2.1）。 */
+    public static final String DEFAULT_HOST = "172.20.1.40";
+    public static final int PORT = 30510;
+
+    public static final int CONNECT_TIMEOUT_MS = 4000;
+    /**
+     * 单次 read 阻塞超时。收敛到 3~8s 区间：通道异常时快速失败，避免 socket 长时间挂住残留连接。
+     * 长命令（mminstall.sh 安装、清除）由调用方显式传入更大值。
+     */
+    public static final int READ_TIMEOUT_MS = 6000;
+
+    private static final Charset UTF8 = Charset.forName("UTF-8");
+
+    private static final int HDR_MAGIC = 0x0101;
+    private static final int HDR_VERSION = 0x0211;
+    private static final int HDR_TYPE = 0x7E71;
+    private static final int HDR_LEN = 16;
+
+    /**
+     * 全局 txid 计数器。起点带秒级时间偏移，避免 App 重启后回到旧值命中服务端 txid 去重缓存。
+     */
+    private static final AtomicInteger TXID = new AtomicInteger(
+            0x7E710001 + (int) ((System.currentTimeMillis() / 1000L) & 0x3FFFF));
+
+    private static final Object LOCK = new Object();
+
+    /**
+     * 最近一次 exec 的读取是否因 SocketTimeout 提前中止（输出可能被截断）。
+     *
+     * <p>超时后 readAll 仍返回已读到的字节，但内容不完整。调用方（如 MmRpcDeployer）
+     * 必须先用 {@link #isPartial()} 判否，再决定是否解析结果，避免把半截输出当成功/失败。
+     */
+    private static volatile boolean sPartial;
+
+    public static boolean isPartial() {
+        return sPartial;
+    }
+
+    private MeterRpc() {
+    }
+
+    /** 最近一次请求的原始响应长度 / txid，便于诊断输出。 */
+    public static volatile int lastRawLen = 0;
+    public static volatile int lastTxid = 0;
+    public static volatile String lastError = "";
+
+    /**
+     * 执行一条 shell 命令，返回 stdout（失败或无应答返回空串）。
+     *
+     * @param host  仪表 IP
+     * @param cmd   shell 命令（可用 {@code ;} 串联，建议结尾 {@code echo XXX#} 作哨兵）
+     */
+    public static String exec(String host, String cmd) {
+        return exec(host, cmd, READ_TIMEOUT_MS, CONNECT_TIMEOUT_MS);
+    }
+
+    public static String exec(String host, String cmd, int readTimeoutMs, int connectTimeoutMs) {
+        if (cmd == null || cmd.length() == 0) {
+            return "";
+        }
+        synchronized (LOCK) {
+            Socket sock = null;
+            sPartial = false;
+            try {
+                int txid = nextTxid();
+                byte[] frame = buildFrame(cmd, txid);
+                sock = new Socket();
+                sock.setTcpNoDelay(true);
+                sock.connect(new InetSocketAddress(host, PORT), Math.max(1000, connectTimeoutMs));
+                // 单次读超时收敛到 3~8s 区间（默认 READ_TIMEOUT_MS=6000）；长命令由调用方显式放大。
+                sock.setSoTimeout(Math.max(1000, readTimeoutMs));
+                OutputStream out = sock.getOutputStream();
+                out.write(frame);
+                out.flush();
+                // 写端保持打开，不发 FIN：仪表 daemon 读到 FIN 即不回包（H1）。
+                // 靠响应头的 total_len 读满一帧，不依赖 EOF 判帧。
+                InputStream in = sock.getInputStream();
+                byte[] raw = readFrame(in, sock, readTimeoutMs);
+                lastRawLen = raw.length;
+                lastTxid = txid;
+                lastError = "";
+                if (raw.length < HDR_LEN + 1) {
+                    Log.w(TAG, "empty reply txid=0x" + Integer.toHexString(txid) + " raw=" + raw.length);
+                    return "";
+                }
+                String stdout = decodeStdout(raw, HDR_LEN);
+                Log.i(TAG, "exec txid=0x" + Integer.toHexString(txid) + " cmd=" + brief(cmd)
+                        + " raw=" + raw.length + " out=" + stdout.length());
+                return stdout == null ? "" : stdout;
+            } catch (Throwable t) {
+                lastError = t.getClass().getSimpleName() + ":" + t.getMessage();
+                Log.w(TAG, "exec failed: " + lastError);
+                return "";
+            } finally {
+                closeQuietly(sock);
+            }
+        }
+    }
+
+    /** 通道探活：能拿到哨兵即视为 30510 可用。 */
+    public static boolean probe(String host) {
+        String out = exec(host, "echo RPC_OK#");
+        return out != null && out.contains("RPC_OK");
+    }
+
+    private static String brief(String cmd) {
+        String s = cmd.replace('\n', ' ').replace('\r', ' ');
+        return s.length() > 60 ? s.substring(0, 60) + ".." : s;
+    }
+
+    private static int nextTxid() {
+        int v = TXID.incrementAndGet();
+        if (v <= 0) {
+            // 溢出后重置到合法区间，仍保证不复用旧值语义
+            TXID.set(0x7E710001);
+            v = TXID.incrementAndGet();
+        }
+        return v;
+    }
+
+    /** 构造 16 字节头 + protobuf payload（字段顺序 inner → "shell" → cmd 不可颠倒）。 */
+    public static byte[] buildFrame(String cmd, int txid) {
+        ByteArrayOutputStream p = new ByteArrayOutputStream(256);
+
+        // field1: inner message { field1: varint txid }
+        ByteArrayOutputStream inner = new ByteArrayOutputStream(16);
+        inner.write(0x08);
+        writeVarint(inner, txid);
+        byte[] innerBytes = inner.toByteArray();
+        p.write(0x0A);                 // field1, wire type 2
+        writeVarint(p, innerBytes.length);
+        p.write(innerBytes, 0, innerBytes.length);
+
+        // field2: "shell"
+        byte[] shell = "shell".getBytes(UTF8);
+        p.write(0x12);                 // field2, wire type 2
+        writeVarint(p, shell.length);
+        p.write(shell, 0, shell.length);
+
+        // field2: cmd
+        byte[] body = cmd.getBytes(UTF8);
+        p.write(0x12);
+        writeVarint(p, body.length);
+        p.write(body, 0, body.length);
+
+        byte[] payload = p.toByteArray();
+        // 文档 §4.5：total_len = len(payload) + 8（不是 16+payload），
+        // 实测帧头 01 01 02 11 00 00 00 1C 7E 71 00 01 01 00 00 00 中 0x1C=28=payload(20)+8。
+        int total = payload.length + 8;
+
+        // 缓冲长度 = 16 字节头 + payload；total 仅用于头内 total_len 字段（payload+8）
+        byte[] frame = new byte[HDR_LEN + payload.length];
+        frame[0] = (byte) (HDR_MAGIC >> 8);
+        frame[1] = (byte) HDR_MAGIC;
+        frame[2] = (byte) (HDR_VERSION >> 8);
+        frame[3] = (byte) HDR_VERSION;
+        frame[4] = (byte) (total >>> 24);
+        frame[5] = (byte) (total >>> 16);
+        frame[6] = (byte) (total >>> 8);
+        frame[7] = (byte) total;
+        frame[8] = (byte) (HDR_TYPE >> 8);
+        frame[9] = (byte) HDR_TYPE;
+        frame[10] = 0x00;   // flag 高字节
+        frame[11] = 0x01;   // flag 低字节（实测 00 01）
+        frame[12] = 0x01;
+        frame[13] = 0x00;
+        frame[14] = 0x00;
+        frame[15] = 0x00;
+        System.arraycopy(payload, 0, frame, HDR_LEN, payload.length);
+        return frame;
+    }
+
+    /**
+     * 读一帧回包：16 字节头 + body，按头部 total_len 字段读满，不依赖 EOF 判帧。
+     *
+     * <p>头部魔数/版本不可识别时，退回 {@link #readAll} 的裸流模式（读到 EOF 或超时）。
+     * 读不满时置 {@link #isPartial()} 并返回已读数据，调用方须先判 partial 再解析。
+     */
+    private static byte[] readFrame(InputStream in, Socket sock, int readTimeoutMs) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+        byte[] hdr = new byte[HDR_LEN];
+        if (!readFully(in, hdr, 0, HDR_LEN, bos)) {
+            return bos.toByteArray();
+        }
+        int magic = ((hdr[0] & 0xFF) << 8) | (hdr[1] & 0xFF);
+        int version = ((hdr[2] & 0xFF) << 8) | (hdr[3] & 0xFF);
+        int total = ((hdr[4] & 0xFF) << 24) | ((hdr[5] & 0xFF) << 16)
+                | ((hdr[6] & 0xFF) << 8) | (hdr[7] & 0xFF);
+        int bodyLen = total - 8;
+        if (magic != HDR_MAGIC || version != HDR_VERSION || bodyLen < 1 || bodyLen > 4 * 1024 * 1024) {
+            Log.w(TAG, "unexpected reply header magic=0x" + Integer.toHexString(magic)
+                    + " ver=0x" + Integer.toHexString(version) + " total=" + total + "，退回裸流读取");
+            byte[] rest = readAll(in);
+            bos.write(rest, 0, rest.length);
+            return bos.toByteArray();
+        }
+        // 头已确认到帧边界，body 读超时沿用调用方给定值（长命令需更长等待）。
+        sock.setSoTimeout(Math.max(1000, readTimeoutMs));
+        byte[] body = new byte[bodyLen];
+        readFully(in, body, 0, bodyLen, bos);
+        if (!sPartial && in.available() > 0) {
+            byte[] rest = readAll(in);
+            bos.write(rest, 0, rest.length);
+        }
+        return bos.toByteArray();
+    }
+
+    /**
+     * 严格读满 len 字节；中途 EOF 或超时则置 {@link #isPartial()}，把已读部分回填到 echo 并返回 false。
+     */
+    private static boolean readFully(InputStream in, byte[] dst, int off, int len, ByteArrayOutputStream echo)
+            throws IOException {
+        int got = 0;
+        while (got < len) {
+            int n;
+            try {
+                n = in.read(dst, off + got, len - got);
+            } catch (SocketTimeoutException te) {
+                sPartial = true;
+                if (got > 0) {
+                    echo.write(dst, off, got);
+                }
+                return false;
+            }
+            if (n <= 0) {
+                if (got > 0) {
+                    echo.write(dst, off, got);
+                }
+                return false;
+            }
+            got += n;
+        }
+        echo.write(dst, off, len);
+        return true;
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+        byte[] buf = new byte[8192];
+        while (true) {
+            int n;
+            try {
+                n = in.read(buf);
+            } catch (SocketTimeoutException te) {
+                sPartial = true; // 超时：保留已有数据，但标记输出不完整
+                break;
+            }
+            if (n <= 0) {
+                break;
+            }
+            bos.write(buf, 0, n);
+            if (bos.size() > 4 * 1024 * 1024) {
+                break; // 防御异常服务端
+            }
+        }
+        return bos.toByteArray();
+    }
+
+    /**
+     * 跳过 16 字节头，按 protobuf 解析 stdout：tag&gt;&gt;3==3 为 stdout，tag&gt;&gt;3==2 为嵌套 inner 递归查找。
+     */
+    public static String decodeStdout(byte[] raw, int offset) {
+        if (raw == null || raw.length <= offset) {
+            return "";
+        }
+        return parseFields(raw, offset, raw.length, 0);
+    }
+
+    private static String parseFields(byte[] b, int off, int end, int depth) {
+        if (depth > 4) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder(256);
+        int i = off;
+        while (i < end) {
+            long tag;
+            int[] cursor = new int[]{i};
+            tag = readVarint(b, cursor, end);
+            if (tag < 0) {
+                break;
+            }
+            i = cursor[0];
+            int field = (int) (tag >>> 3);
+            int wire = (int) (tag & 0x07);
+            if (wire == 0) {
+                int[] c2 = new int[]{i};
+                if (readVarint(b, c2, end) < 0) {
+                    break;
+                }
+                i = c2[0];
+                continue;
+            }
+            if (wire == 1) {
+                i += 8;
+                continue;
+            }
+            if (wire == 5) {
+                i += 4;
+                continue;
+            }
+            if (wire != 2) {
+                break;
+            }
+            int[] c3 = new int[]{i};
+            long lenL = readVarint(b, c3, end);
+            if (lenL < 0) {
+                break;
+            }
+            int len = (int) lenL;
+            int start = c3[0];
+            if (len < 0 || start + len > end) {
+                break;
+            }
+            if (field == 3) {
+                sb.append(new String(b, start, len, UTF8));
+            } else if (field == 2 && depth < 4) {
+                String nested = parseFields(b, start, start + len, depth + 1);
+                if (nested != null && nested.length() > 0) {
+                    sb.append(nested);
+                }
+            }
+            i = start + len;
+        }
+        return sb.toString();
+    }
+
+    private static long readVarint(byte[] b, int[] cursor, int end) {
+        long result = 0;
+        int shift = 0;
+        int i = cursor[0];
+        while (i < end && shift < 64) {
+            int v = b[i++] & 0xFF;
+            result |= (long) (v & 0x7F) << shift;
+            if ((v & 0x80) == 0) {
+                cursor[0] = i;
+                return result;
+            }
+            shift += 7;
+        }
+        return -1;
+    }
+
+    private static void writeVarint(ByteArrayOutputStream out, long value) {
+        long v = value;
+        while (true) {
+            if ((v & ~0x7FL) == 0) {
+                out.write((int) v);
+                return;
+            }
+            out.write((int) ((v & 0x7F) | 0x80));
+            v >>>= 7;
+        }
+    }
+
+    private static void closeQuietly(Socket s) {
+        if (s == null) {
+            return;
+        }
+        try {
+            s.close();
+        } catch (Throwable ignore) {
+        }
+    }
+}

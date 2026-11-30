@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  v2.2.22：本机小地图取帧端点 http://127.0.0.1:9998 为明文 HTTP，
+  targetSdk 36 默认禁止明文流量，这里显式放行回环地址。
+  同时保留全局明文放行，兼容既有的仪表局域网直连（172.20.x.x 裸 TCP / HTTP 探测）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,9 @@
+version=v4-20261122
+generated_by=P7Show
+srparse.awk=32f9732ee05290eb085b16da7e8510ca
+srframe.sh=5ac5db6130ebb5156f74c59f3afa7212
+srstream.sh=0ea42ddcfb4adab3566909a8b00a98d5
+srwatch.sh=8fd6da99d3ea97c8de4c0da7a620bb89
+srboot.sh=54c7534e8ca7df2bbaf899e778e7ff67
+srbootinstall.sh=ef9ffa2cb46dfa58890a2903e8b4d1fb
+note=exec_semantics=reboot_required

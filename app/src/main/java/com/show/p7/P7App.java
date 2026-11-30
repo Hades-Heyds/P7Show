@@ -1,0 +1,35 @@
+package com.show.p7;
+
+import android.app.Application;
+import android.util.Log;
+
+/**
+ * v2.2.6-beta14 新增：进程级 SR 接收服务保活入口。
+ *
+ * 背景：SR 接收服务（7000 端口）原先只由前端 JS 调用 openSR() → AndroidSrBridge.start() 拉起，
+ * 一旦进程被回收（用户退出 App / 系统回收），重开 App 若页面未触发该动作，就再也收不到 SR 帧。
+ *
+ * 本类在进程创建时（早于任何 Activity / WebView）就确保：
+ * ① SrRuntime 初始化（读取已部署标记，绑定自愈器）；
+ * ② 接收服务在跑（已在跑则幂等返回）。
+ */
+public class P7App extends Application {
+
+    private static final String TAG = "P7App";
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        try {
+            SrRuntime.init(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "SrRuntime.init failed: " + t);
+        }
+        try {
+            boolean ok = SrRuntime.ensureService(this);
+            Log.i(TAG, "Application onCreate, ensureService=" + ok);
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureService failed: " + t);
+        }
+    }
+}
