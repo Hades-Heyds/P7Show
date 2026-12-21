@@ -106,7 +106,8 @@ android {
         // v2.3.0beta36 r6: 修复切分屏/开关车门后镜头旋转中心偏移、车模飞出——根因：frame() 首次 ensurePad() 把 2 个车身长的蓝色地贴 adasPad 加到 model 下（初始 visible=true），getVisibleBounds(model) 用实时可见网格把地贴框进包围盒（z 从 ±2.4m 变成 [-2.4,+12.2]m，中心 z≈+4.9m），切分屏/开门等触发 computeAllCasePoses 重算后 P7 距离 4.7→17.8、目标点偏移；门/车窗/轮毂动画同样会扰动实时包围盒。修复：模型加载完、门未动、地贴未挂前缓存一次稳定车身基准盒 camRefBox（rawVisibleBounds 跳过 userData.camIgnore 辅助件），getVisibleBounds(model) 恒返回缓存；adasPad 标记 camIgnore；ensurePad/歌词摆位/轮毂点选改用缓存盒；versionCode 407
         // v2.3.0beta36 r7: ①导航卡片底部三项小字放大（#navMeta 字号 0.106h→0.138h、图标/间距改 em 随字号缩放，到达剩余标签精简为「到达」，水平内边距 0.155h→0.125h；layout() 增加 fitNavMeta 按 scrollWidth 自动微缩防 3 分屏溢出）；②三分屏歌词适配：相机锁定 3D 歌词精灵在三分屏按可用区间 [navCard.right+gap, quickEntryRow.left-gap] 等比缩小到 95% 宽并水平居中夹紧、保持上边缘不下移（fitLyric3Split，[LYRIC] fit3 日志），解决右缘超出屏幕/被快捷按钮盖住、左缘越过导航卡片；固定歌词 DOM 模式同步按 navCard.right 计算 leftBound 与宽度、三分屏字号 2.0%，updateLyricPanelVisibility 每帧带缓存键刷新；versionCode 408
         // v2.3.0beta36 r8: 三分屏窗宽仅 275px（卡片占满分屏窗不能加宽，否则超出 WebView 被裁切），底部三项字号 r7 被 fitNavMeta 压到 13.5px；改为两级自适应：放不下先切 metaCompact 紧凑排版（隐藏 3 个装饰图标、内边距 0.125h→0.09h、间距收窄、「到达」标签 0.8em），仍溢出再按 scrollWidth 微缩，实测三分屏字号 13.53→18.6px 且单行不溢出；versionCode 410
-        versionCode 410
+        // v2.3.0beta36 r9: 三分屏歌词右侧对齐屏幕右缘并适当放大——快捷按钮列可收起隐藏，不再以 quickEntryRow.left 作为右界；fitLyric3Split 可用区间改为 [navCard.right+gap, iw-0.4%]（约 288..914 CSS）；drawLyricSprite3D 每帧按 ctx.measureText 记录最长行文字宽度占比 lyric3DTextFrac，三分屏按真实文字宽度缩放到可用宽的 96%（上限七分屏基准尺寸）并让文字右缘贴屏幕右缘（画布透明留白可越界被裁），歌词比 r8 明显放大且右侧贴边；无歌词时回退画布右对齐；固定 2D 歌词三分屏同步右对齐屏幕右缘、字号 2.0%→2.3%；versionCode 412
+        versionCode 412
         versionName "2.3.0beta36"
     }
 

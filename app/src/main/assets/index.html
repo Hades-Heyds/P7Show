@@ -12489,6 +12489,7 @@
       var lyricCanvas3D = null;
       var lyricCtx3D = null;
       var lyricTex3D = null;
+      var lyric3DTextFrac = 0;   // beta36 r9：当前画面最长一行文字宽度占画布宽度的比例（drawLyricSprite3D 每帧写入），供三分屏按真实文字右缘对齐屏幕右侧
       // v2.2.25-beta29：3D 歌词横向宽度缩为 beta28 的 0.8 倍（等比，不压扁文字）
       //  1) 画布宽度同步收窄：1024 * 0.8 = 819px，高度仍 512px（字号/行高都按 H 的百分比算，字号与行高比例完全不变）
       //  2) 精灵平面宽度同步 ×0.8（2.4 -> 1.92，高度仍 1.2），平面宽高比 1.6:1 与画布 819:512（1.5996:1）一致，
@@ -12766,7 +12767,7 @@
         lyricSprite3D.position.copy(v);
         // 长焦补偿：屏幕投影尺寸 ∝ scale·zoom，按 zoom0/zoom 反向补偿（基准 scale 在采样时锁存，不再随车模包围盒变化）
         lyricSprite3D.scale.set(b.sx * rel, b.sy * rel, 1);
-        fitLyric3Split();   // beta36 r7：三分屏下按导航卡片右缘~快捷按钮左缘/屏幕右缘的可用区间等比缩小并居中
+        fitLyric3Split();   // beta36 r9：三分屏下按导航卡片右缘~屏幕右缘的可用区间等比缩放、右对齐屏幕右侧
       }
       // ===== beta36 r7：三分屏（1/3 窗）歌词适配 =====
       // 相机锁定歌词的基准是在七分屏采样的「屏幕右上固定像素尺寸」：三分屏窗口宽度约减半，但精灵像素宽高只随视口高度变；
@@ -12780,13 +12781,9 @@
         var now = (window.performance && performance.now) ? performance.now() : Date.now();
         if (lyricFitCache && (now - lyricFitAt) < 200) return lyricFitCache;
         var gapX = Math.max(8, Math.round(iw * 0.014));
-        var gapY = Math.max(8, Math.round(ih * 0.008));
-        var right = iw - Math.max(8, Math.round(iw * 0.012));
-        var row = document.getElementById('quickEntryRow');
-        if (row) {
-          var rr = row.getBoundingClientRect();
-          if (rr && rr.width > 4 && rr.height > 4 && rr.left > iw * 0.45) right = Math.min(right, Math.round(rr.left) - gapY);
-        }
+        // beta36 r9：三分屏右侧直接对齐屏幕右缘（留 0.4% 极小安全边），不再让右上快捷按钮列——该列可收起隐藏，
+        // 隐藏后不遮挡；可见时也不影响歌词完整显示。放大后可用宽度约 627 CSS（原 523），歌词比 r7/r8 再大约 25%。
+        var right = iw - Math.max(2, Math.round(iw * 0.004));
         var left = gapX, refRight = 0;
         var card = document.getElementById('navCard');
         if (card && document.body && document.body.classList.contains('nav-card-on')) {
@@ -12829,17 +12826,40 @@
         if (!r) return;
         var avail = Math.max(60, b.right - b.left);
         var fullW = r.halfW * 2;
-        var k = (fullW > avail * 0.95) ? (avail * 0.95 / fullW) : 1;
         var oldTop = r.cy - r.halfH;
-        if (k < 0.999) {
-          lyricSprite3D.scale.x *= k;
-          lyricSprite3D.scale.y *= k;
-          r.halfW *= k; r.halfH *= k;
+        // beta36 r9：按画布内「真实最长行文字」对齐——文字居中绘制（maxWidth=0.94W），画布两侧有透明留白；
+        // 直接让文字右缘贴 b.right（屏幕右缘减 0.4%），文字左缘仍 ≥ b.left（导航卡片右缘+间隙），
+        // 画布透明留白超出屏幕部分被 WebView 裁掉无影响。lyric3DTextFrac 由 drawLyricSprite3D 按 ctx.measureText 写入；
+        // 无歌词/无效时回退到画布对齐（右对齐画布右缘）。
+        var f = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : 0;
+        var k, cx = r.cx;
+        if (f > 0) {
+          // 文字宽度填满可用区间的 96%（留 4% 安全边；k 上限 1 即不超过七分屏基准尺寸）
+          var targetCanvasW = (avail * 0.96) / f;
+          k = targetCanvasW / fullW;
+          if (k > 1) k = 1;
+          if (k < 0.999) {
+            lyricSprite3D.scale.x *= k;
+            lyricSprite3D.scale.y *= k;
+            r.halfW *= k; r.halfH *= k;
+            cx = b.right - f * r.halfW;     // 文字右缘 = b.right
+          } else {
+            var tMin = b.left + f * r.halfW, tMax = b.right - f * r.halfW;
+            if (tMin <= tMax) { if (cx < tMin) cx = tMin; if (cx > tMax) cx = tMax; }
+            else cx = (b.left + b.right) / 2;
+          }
+        } else {
+          k = (fullW > avail * 0.985) ? (avail * 0.985 / fullW) : 1;
+          if (k < 0.999) {
+            lyricSprite3D.scale.x *= k;
+            lyricSprite3D.scale.y *= k;
+            r.halfW *= k; r.halfH *= k;
+          }
+          var minCx = b.left + r.halfW, maxCx = b.right - r.halfW;
+          if (minCx > maxCx) cx = (b.left + b.right) / 2;
+          else if (k < 0.999) cx = maxCx;           // 缩放后右对齐屏幕右缘（画布右缘 = b.right，左缘 ≥ b.left）
+          else { if (cx < minCx) cx = minCx; if (cx > maxCx) cx = maxCx; }
         }
-        var cx = r.cx;
-        var minCx = b.left + r.halfW, maxCx = b.right - r.halfW;
-        if (minCx > maxCx) cx = (b.left + b.right) / 2;
-        else { if (cx < minCx) cx = minCx; if (cx > maxCx) cx = maxCx; }
         var cyNew = oldTop + r.halfH;
         var dx = cx - r.cx, dy = cyNew - r.cy;
         if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) {
@@ -12850,11 +12870,12 @@
           lyricSprite3D.position.y += off.y;
           lyricSprite3D.position.z += off.z;
         }
-        var logKey = b.key + '|' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2);
+        var logKey = b.key + '|f' + f.toFixed(3) + '|' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2);
         if (logKey !== lyricFitLogKey) {
           lyricFitLogKey = logKey;
           var nr = lyricSpriteScreenInfo();
-          console.log('[LYRIC] fit3 split bounds=[' + Math.round(b.left) + ',' + Math.round(b.right) + '] scale=' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2) + ' rect=[' + (nr ? (Math.round(nr.cx - nr.halfW) + ',' + Math.round(nr.cx + nr.halfW) + ' x ' + Math.round(nr.cy - nr.halfH) + ',' + Math.round(nr.cy + nr.halfH)) : '?') + ']');
+          var fNow = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : f;
+          console.log('[LYRIC] fit3 split bounds=[' + Math.round(b.left) + ',' + Math.round(b.right) + '] f=' + fNow.toFixed(3) + ' scale=' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2) + ' rect=[' + (nr ? (Math.round(nr.cx - nr.halfW) + ',' + Math.round(nr.cx + nr.halfW) + ' x ' + Math.round(nr.cy - nr.halfH) + ',' + Math.round(nr.cy + nr.halfH)) : '?') + ']' + (nr ? (' text=[' + Math.round(nr.cx - fNow * nr.halfW) + ',' + Math.round(nr.cx + fNow * nr.halfW) + ']') : ''));
         }
       }
       /** animate 每帧刷新：锁定生效时按当前相机姿态重算歌词位置（拖动中不覆盖，交由拖动逻辑写位置） */
@@ -13005,6 +13026,7 @@
           // （setLyricSpritePose / updateLyricFollowPose 都以 visible 为前置条件）完全不受影响，
           // 避免无歌词期间走全量 Box3 遍历导致真机卡顿。
           lyricSprite3D.visible = true;
+          lyric3DTextFrac = 0;
           if (lyricTex3D) lyricTex3D.needsUpdate = true;
           return;
         }
@@ -13071,6 +13093,7 @@
         var fontNormal = Math.max(12, Math.min(fontNormal0, Math.round(rowH * 0.58)));
         // 正式绘制：按换行后的行逐行输出（居中；当前句白亮 + 阴影，普通句半透明）
         var rowIdx = 0;
+        var maxTextW = 0;
         for (var i = 0; i < count; i++) {
           var item = wrapped[i];
           var edge = Math.min(i, count - 1 - i);
@@ -13081,6 +13104,7 @@
           for (var j = 0; j < item.lines.length; j++) {
             var lText = item.lines[j];
             ctx.font = (item.isActive ? '500 ' : '300 ') + (item.isActive ? fontActive : fontNormal) + 'px ' + fontFamily;
+            if (ctx.measureText) { var _tw = ctx.measureText(lText).width; if (_tw > maxTextW) maxTextW = _tw; }
             var lY = baseY + (rowIdx + 0.5) * rowH;
             if (item.isActive) {
               // beta73：daylight = 深色字 + 白色柔和阴影；twilight = 白色字 + 灰黑柔和阴影（取消描边）；
@@ -13130,6 +13154,7 @@
           }
         }
         ctx.globalAlpha = 1;
+        lyric3DTextFrac = (W > 0 && maxTextW > 0) ? (maxTextW / W) : 0;
         if (lyricTex3D) lyricTex3D.needsUpdate = true;
       }
       function renderLyricLines() {
@@ -13497,10 +13522,14 @@
             }
           } catch (eLb) { /* 取不到卡片边界就用 2% 左边距 */ }
         }
+        if (modeNow === '13') {
+          // beta36 r9：三分屏右侧直接对齐屏幕右缘（快捷按钮可收起隐藏，不再让位），左缘仍不越过导航卡片右缘
+          rightEdge = iw - Math.max(2, Math.round(iw * 0.004));
+        }
         var panelW = Math.min(maxW, Math.max(minW, rightEdge - Math.round(iw * 0.02)));
         if (modeNow === '13') panelW = Math.max(120, Math.min(maxW, rightEdge - leftBound));
         var fontPx = Math.max(10, Math.round(ih * LYRIC_FIXED_FONT_PCT)); // 屏高 2.5%
-        if (modeNow === '13') fontPx = Math.max(12, Math.round(ih * 0.020)); // 三分屏：2.0%，避免大字号挤压/截断
+        if (modeNow === '13') fontPx = Math.max(12, Math.round(ih * 0.023)); // 三分屏：2.3%（r9 加宽后适当放大）
         // beta29：顶边对齐右上角「车辆状态」按钮（#entryVehicleBtn，紧邻设置按钮下方）的上边缘——垂直位置不再用 5% 屏高，改为读按钮实际 rect().top
         var vehBtn = document.getElementById('entryVehicleBtn');
         var vehTop = 0;
