@@ -104,7 +104,9 @@ android {
         // v2.3.0beta36 r4: 实测 P7 raw adb shell 不认单引号（grep -E 'a|b' 被当字面量 → 兜底/预热轮询恒空）；NavSource.poll 改为无引号 ERE（空格→`.`、`|`→`\|`）并恢复 execShell 直传（不再套 sh -c）；预热轮询从此能立即读回最近一条 updateNaviInfo/link left distance；versionCode 405
         // v2.3.0beta36 r5: 导航卡片背板恢复原版磨砂玻璃风格（::before 层 rgba(52,56,64,0.24)+blur(22px) saturate(150%)、无描边无投影、四边双向渐变淡出，z-index:-1 只虚化背板不糊正文）；去掉箭头蓝色底块，改为纯白矢量箭头（84% 图标块占比）；versionCode 406
         // v2.3.0beta36 r6: 修复切分屏/开关车门后镜头旋转中心偏移、车模飞出——根因：frame() 首次 ensurePad() 把 2 个车身长的蓝色地贴 adasPad 加到 model 下（初始 visible=true），getVisibleBounds(model) 用实时可见网格把地贴框进包围盒（z 从 ±2.4m 变成 [-2.4,+12.2]m，中心 z≈+4.9m），切分屏/开门等触发 computeAllCasePoses 重算后 P7 距离 4.7→17.8、目标点偏移；门/车窗/轮毂动画同样会扰动实时包围盒。修复：模型加载完、门未动、地贴未挂前缓存一次稳定车身基准盒 camRefBox（rawVisibleBounds 跳过 userData.camIgnore 辅助件），getVisibleBounds(model) 恒返回缓存；adasPad 标记 camIgnore；ensurePad/歌词摆位/轮毂点选改用缓存盒；versionCode 407
-        versionCode 407
+        // v2.3.0beta36 r7: ①导航卡片底部三项小字放大（#navMeta 字号 0.106h→0.138h、图标/间距改 em 随字号缩放，到达剩余标签精简为「到达」，水平内边距 0.155h→0.125h；layout() 增加 fitNavMeta 按 scrollWidth 自动微缩防 3 分屏溢出）；②三分屏歌词适配：相机锁定 3D 歌词精灵在三分屏按可用区间 [navCard.right+gap, quickEntryRow.left-gap] 等比缩小到 95% 宽并水平居中夹紧、保持上边缘不下移（fitLyric3Split，[LYRIC] fit3 日志），解决右缘超出屏幕/被快捷按钮盖住、左缘越过导航卡片；固定歌词 DOM 模式同步按 navCard.right 计算 leftBound 与宽度、三分屏字号 2.0%，updateLyricPanelVisibility 每帧带缓存键刷新；versionCode 408
+        // v2.3.0beta36 r8: 三分屏窗宽仅 275px（卡片占满分屏窗不能加宽，否则超出 WebView 被裁切），底部三项字号 r7 被 fitNavMeta 压到 13.5px；改为两级自适应：放不下先切 metaCompact 紧凑排版（隐藏 3 个装饰图标、内边距 0.125h→0.09h、间距收窄、「到达」标签 0.8em），仍溢出再按 scrollWidth 微缩，实测三分屏字号 13.53→18.6px 且单行不溢出；versionCode 410
+        versionCode 410
         versionName "2.3.0beta36"
     }
 
