@@ -218,6 +218,9 @@ public class LinkToggleBridge {
             }
             // 未在跑，或仪表里还挂着历史 mmhttp 进程：一条 u 由脚本先清场再拉起，内部自带去重
             String up = Mm7.exec(Mm7.CMD_UP);
+            if (up != null && up.contains("ok=1")) {
+                Mm7.markStarted(); // v2.3.0beta34：提醒窗口起点，避免拉起瞬间被判 push_stalled
+            }
             int pidMm = parsePid(Mm7.kv(up, "mgpid"));
             String state = Mm7.kv(up, "state");
             String lastMm = Mm7.onceProbe();

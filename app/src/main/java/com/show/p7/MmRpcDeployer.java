@@ -16,7 +16,9 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 仪表小地图取帧链路的部署器（30510 RPC 唯一通道）。
@@ -247,8 +249,11 @@ public final class MmRpcDeployer {
               // 故 srboot_present 恒为 true，避免前端误报「请先部署 SR」。
               .append("\"srboot_present\":true,")
               // v2.2.25-beta2：投送失败明细 + 自启语义说明（boot 字段不再参与「缺失」判定）
-              .append("\"push_fail\":").append(esc(pushFail)).append(',')
-              .append("\"boot_note\":").append(esc(bootNote())).append(',')
+              /* v2.3.0beta34：这两个字符串字段原先漏了值两侧的引号，pushFail 为空时输出
+               * "push_fail":, → 整个 toJson() 不是合法 JSON，MinimapBridge.callJs("onDeploy", json)
+               * 在 WebView 里报 Uncaught SyntaxError，地图部署回调永远送达不了界面。 */
+              .append("\"push_fail\":\"").append(esc(pushFail)).append("\",")
+              .append("\"boot_note\":\"").append(esc(bootNote())).append("\",")
               .append("\"autoboot_left\":").append(autobootLeft).append(',')
               .append("\"missing\":").append(missingJson()).append(',')
               .append("\"log\":").append(logJson());
@@ -438,6 +443,9 @@ public final class MmRpcDeployer {
 
         // ⑤ 拉起（单条短命令 u）：仪表侧先自检，已在跑回 state=already，绝不重复下发开启命令
         String up = Mm7.exec(Mm7.CMD_UP);
+        if (up != null && up.contains("ok=1")) {
+            Mm7.markStarted(); // v2.3.0beta34：给 statusText 的 WARMUP_MS 窗口提供起点
+        }
         String upState = Mm7.kv(up, "state");
         r.add("up| " + LinkCmd.oneLine(up));
         int pid = 0;
@@ -726,9 +734,90 @@ public final class MmRpcDeployer {
 
     /** 只还原小地图（供 SR 一键还原的 scenario=mm 复用）。 */
 
-    /** 仪表 + 车机两侧合并的新链路状态 KV（mmhttp10：脚本在位 / 进程存活 / HTTP 出帧）。 */
+    /**
+     * 仪表 + 车机两侧合并的链路状态 KV（v2.3.0beta33）。
+     *
+     * <p>SR 字段取仪表 {@code p7setup.sh u} 的真实回包（sr/srpid/sr_req/sr_files/sr_total/
+     * sr_clean/sr_left/sr_state/sr_run/sr_detail/autoboot/syntax/cmd 等）；地图字段用
+     * {@link Mm7#statusText()} 覆盖同名旧口径字段（mm、mmpid、mm_* 系列、grab、boot、base、age、push、len、err）。
+     * p7setup.sh 里的 mm_* 属于已下线的 mmhttp5 口径，且旧实现只回 Mm7 状态时不含 sr_req 等字段，
+     * 会让 SR 部署/还原/自检误判「仪表脚本为旧版」。</p>
+     *
+     * <p>30510 无回包（p7setup.sh u 读不到）时返回空串，由调用方按「无状态回包」处理，
+     * 不用 Mm7 的本地合成字段冒充仪表状态行。</p>
+     */
     public static String statusText() {
-        return Mm7.statusText();
+        String base = "";
+        try {
+            LinkCmd.R r = LinkCmd.execShort(LinkCmd.CMD_STATUS);
+            if (r != null && r.out != null) {
+                base = r.out.trim();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "statusText p7setup u failed: " + t);
+        }
+        if (base.length() == 0) {
+            return "";
+        }
+        String mmOut = "";
+        try {
+            mmOut = Mm7.statusText();
+        } catch (Throwable t) {
+            Log.w(TAG, "statusText Mm7.statusText failed: " + t);
+        }
+        return mergeStatus(base, mmOut);
+    }
+
+    /**
+     * 合并 p7setup.sh u（SR 真态）与 Mm7.statusText()（mgrab 地图真态）。
+     *
+     * <p>以 p7setup 回包为底：ok、cmd、sr、srpid、sr_* 系列、autoboot、syntax、peer、port 保持 SR 域口径；
+     * Mm7 只覆盖地图域键（mm/mmpid/mm_* 与 grab/boot/base/age/push/len/err）。
+     * 输出每个键只出现一次：{@link #parseStatus(String)} 的 sfield() 按首次出现取值，
+     * 重复键会造成「旧值抢先」的歧义。</p>
+     */
+    static String mergeStatus(String srOut, String mmOut) {
+        LinkedHashMap<String, String> kv = new LinkedHashMap<String, String>();
+        putKvAll(kv, srOut);
+        if (mmOut != null && mmOut.trim().length() > 0) {
+            LinkedHashMap<String, String> mm = new LinkedHashMap<String, String>();
+            putKvAll(mm, mmOut);
+            for (Map.Entry<String, String> e : mm.entrySet()) {
+                String k = e.getKey();
+                if (k == null || k.length() == 0) {
+                    continue;
+                }
+                if ("ok".equals(k) || "sr".equals(k) || "srpid".equals(k) || k.startsWith("sr_")) {
+                    continue; // SR 域与总开关只认 p7setup.sh u 的真值
+                }
+                if ("peer".equals(k) || "port".equals(k)) {
+                    continue; // peer/port 保留 p7setup.sh 口径（/data/sr/port 与 SR 配置端口）
+                }
+                kv.put(k, e.getValue());
+            }
+        }
+        StringBuilder sb = new StringBuilder(512);
+        for (Map.Entry<String, String> e : kv.entrySet()) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    private static void putKvAll(Map<String, String> dst, String text) {
+        if (text == null || dst == null) {
+            return;
+        }
+        String[] parts = text.trim().split("\\s+");
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i];
+            int eq = p.indexOf('=');
+            if (eq > 0) {
+                dst.put(p.substring(0, eq), p.substring(eq + 1));
+            }
+        }
     }
 
     /** 状态回包原始 R（保留 partial 截断标记与 err），供部署判活区分「回包截断」与「真故障」。 */

@@ -87,8 +87,10 @@ android {
         // v2.3.0beta30: 修复开门联动镜头偏向车尾——computeDoorLinkPose的左右门方向dir的z分量为-0.6124(指向车尾)，相机绕到车尾侧后方致车被推到画面边缘；beta27修正距离后偏斜暴露(此前偶发)。改为左门dir=(+x,+z)看左前、右门dir=(-x,+z)看右前，与归位P7(+z)同口径；后备箱dir不变。Three.js验证dir->yaw->相机位置闭环一致
         // v2.3.0beta31: 修复开门后车被推走(相机中心偏移)——回退beta30改错的dir(门联动本意是原视角旋转一定角度，非切到车头绝对机位)；真正的根因是computeDoorLinkPose的中心c用实时包围盒中心，门伸出后中心偏移约0.46m带偏doorLinkTarget。改用caseDefaultTarget[k](关门时算好的稳定车身中心)，门开合不影响中心，只旋转角度
         // v2.3.0beta32: SR 链路静态对齐车友 SRViewer v1.10.115——FTP 重试链(PASV/PORT×配置账号/root空密码)+.wtest写读删校验；逐件 delete/stor/CHMOD 493/retr 比对并末尾 SIZE>0 复核；拉起命令走 LinkCmd.execBackground 并校验 r.ok/r.err/熔断(失败3s后重试一次)；帧新鲜度 waitForFrames(25s，frameAgeMs<6s) 且无帧仍 ok=true 仅提示、needReboot=!frameFresh；收帧端按配置端口优先并在 7000/7001/7002 回退，bind 后把实际端口写回 sr/port；p7setup.sh 退出 SR 部署硬前置(失败仅告警)；sr/port 纯数字无换行回读校验；前端 srFinish/renderResult 文案同步(成功不显示失败)；restore 兜底 sed 删 p7boot 改 /data/*/p7boot.sh 通配以满足 30510 命令≤40B；仍不投递 srbootinstall.sh、不布置仪表开机自启
-        versionCode 390
-        versionName "2.3.0beta32"
+        // v2.3.0beta33: 修复两处 SR 实车联调缺陷——(1)MmRpcDeployer.statusText() 改回读仪表 p7setup.sh u 真实回包（SR 域：sr/srpid/sr_req/sr_files/sr_total/sr_clean/sr_left/sr_state/sr_run/sr_detail/autoboot/syntax 等），再合入 Mm7.statusText() 的地图域字段（mm/mmpid/mm_*/grab/boot/base/age/push/len/err），消除部署页判活「sr_req 缺失→仪表脚本为旧版」误报；MinimapBridge 地图链路态改直接取 Mm7.statusText() 保持原判据；(2)SrDeployer115.deploy 写 /data/sr/port 前改取 SrReceiverService.boundPort() 实际 bind 端口（服务未 bind 时先 ensureService 并短暂等待，取不到才回退配置端口），不再用配置期望端口覆盖 syncPortToMeter 回写的回退端口（7001/7002）
+        // v2.3.0beta34: 修复实车联调暴露的地图链路缺陷——(1)MmRpcDeployer.Result.toJson 的 push_fail/boot_note 两个字符串字段漏引号，push_fail 为空时输出 "push_fail":, 导致 MinimapBridge.callJs("onDeploy", json) 在 WebView 报 Uncaught SyntaxError，地图部署回调永远到不了界面（UI 停在「未运行」300s 超时提示）；(2)MinimapHeal 适配 mgrab 新口径：健康判据不再要求 bootAlive/baseOk（Mm7 状态恒为 boot=none/base=mgrab，旧判据永不成立会反复重启）；ok=0 不再一律当「安装器不可用」REDEPLOY/wipe，仅脚本缺失（mm=0/no_file/clean）才重投，进程在跑但取不到帧（pending/push_stalled）只告警退避不 wipe 不重启，避免实车观测到的 ~25s 一轮 wipe 循环；(3)MinimapBridge.autoHeal 30510 探针目标由 localIp()（误探车机自身 172.20.1.45）改为仪表 HOST 172.20.1.40；(4)Mm7.statusText 超过 WARMUP_MS 后不再因 404/503 永久 pending 而改判 push_stalled，并补 markStarted 供部署/开关拉起后计时
+        versionCode 392
+        versionName "2.3.0beta34"
     }
 
     buildTypes {

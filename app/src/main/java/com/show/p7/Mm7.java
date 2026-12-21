@@ -206,6 +206,11 @@ public final class Mm7 {
      * 是否已在跑，已在跑直接回 {@code state=already} 且<b>不重复拉起</b>；未在跑才清掉占端口的
      * 历史进程再 setsid 拉起，最多等 3 秒。
      */
+    /** v2.3.0beta34：记录拉起时刻（供 statusText 计算 WARMUP_MS 窗口；部署/开关直接 exec(CMD_UP) 后补记）。 */
+    public static void markStarted() {
+        sStartedAt = System.currentTimeMillis();
+    }
+
     public static boolean start() {
         sStartedAt = System.currentTimeMillis();
         String out = exec(CMD_UP);
@@ -914,8 +919,10 @@ public final class Mm7 {
             why = "grab_dead";
             live = 0;
         } else if (!p.ok) {
-            // 进程在、HTTP 取不到帧：刚拉起给 pending，超时后按具体情形归因
-            if (upMs < WARMUP_MS || p.notFound) {
+            // v2.3.0beta34：刚拉起给 pending；超过 WARMUP_MS 仍取不到帧（包括 mgrab 持续回
+            // 404/503 no frame 的 p.notFound）就是真正的取帧停滞。旧代码把 p.notFound 也算 pending，
+            // 于是 locate 一直失败也永远显示「刚启动」，LinkSelfCheck 也不去抓 tail/info 取证。
+            if (upMs < WARMUP_MS) {
                 why = "pending";
             } else {
                 why = "push_stalled";

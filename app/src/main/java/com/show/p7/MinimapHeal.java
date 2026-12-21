@@ -194,12 +194,12 @@ public final class MinimapHeal {
                 }
             }
 
-            // ---- 正常判活（v2 必改 1：ok=1 && grab!=none && boot!=none 才算部署完成） ----
-            // v36：健康判据补「画面真的在出」。原先只看 l1()（ok + grab 存活），
-            // boot 未起 / 帧文件非法 / 供帧停滞都会被当健康，自愈因此从不介入 ——
-            // 这就是「进程在、地图不出」能长期存活的根因。
-            if (status != null && status.l1() && status.bootAlive() && status.baseOk()
-                    && (!status.mmLiveKnown() || status.mmLiveOk())) {
+            // ---- 正常判活 ----
+            // v2.3.0beta34：现役 mgrab 链路没有守护进程、没有共享内存 base（Mm7.statusText 中
+            // boot=none / base=mgrab），旧的 bootAlive()+baseOk() 条件永远不成立，会把健康链路
+            // 误判为不健康并反复重启。新口径：脚本在位、mgrab 进程在跑且 HTTP 能取到合法帧
+            // （l1()，即 ok=1 + grab=ok）且 mm_live 未判 0，即健康。
+            if (status != null && status.l1() && (!status.mmLiveKnown() || status.mmLiveOk())) {
                 clearFails(p);
                 t.action = Action.HEALTHY;
                 t.note = status.mmLiveKnown()
@@ -223,31 +223,62 @@ public final class MinimapHeal {
                 return t;
             }
 
+            int mmPid = 0;
+            try {
+                mmPid = Integer.parseInt(status.mmpid == null ? "" : status.mmpid.trim());
+            } catch (Throwable ignore) {
+            }
             if (!status.okOk()) {
-                // ok=0 表示安装器缺失/损坏：这是唯一允许整包重投的分支
-                t.action = Action.REDEPLOY;
-                t.note = "安装器不可用（ok=" + status.ok + "），需重投脚本";
+                // v2.3.0beta34：现役 mgrab 状态里 ok=0 只表示「此刻没有可取帧」（脚本缺失 / 进程没跑 /
+                // HTTP 503 no frame 三态合一），不等于旧 mmhttp 时代的「安装器缺失」。
+                // 旧代码见 ok=0 就 REDEPLOY（push mmlink + w 清场 + 重投 + 拉起），每 ~25s 一轮，
+                // 正在扫描定位的 mgrab 被反复杀掉，永远出不了首帧（实车 12-21 已复现）。
+                // 只有脚本确实不在位（mm=0 / no_file / clean）才允许整包重投；其余按三态处理：
+                //   脚本在 + 进程没跑 → 档1 拉起（不 wipe）
+                //   脚本在 + 进程在跑但没帧（pending / push_stalled）→ 只告警等待，不 wipe 不重启
+                boolean scriptMissing = "0".equals(status.mm) || "no_file".equals(status.mmWhy)
+                        || ("clean".equals(status.mmState) && !"1".equals(status.mm));
+                if (scriptMissing) {
+                    t.action = Action.REDEPLOY;
+                    t.note = "仪表侧没有 mgrab 脚本（mm=" + status.mm + "，" + status.mmWhy + "），需重投脚本";
+                    bumpBackoff(ctx, t);
+                    return t;
+                }
+                if (mmPid <= 0) {
+                    if (t.tier2Fails >= TIER2_AFTER) {
+                        t.action = Action.REBUILD_BASE;
+                        t.note = "档2：mgrab 拉起已连续失败 " + t.tier2Fails + " 次，改走一次验证 + 重启";
+                    } else {
+                        t.action = Action.RESTART_DAEMON;
+                        t.note = "档1：mgrab 取帧进程未运行（mmpid=" + status.mmpid + "，" + status.mmWhy + "），就地拉起";
+                    }
+                    bumpBackoff(ctx, t);
+                    return t;
+                }
+                if (status.mmLivePending()) {
+                    t.action = Action.IDLE;
+                    t.note = "待定：" + status.mmWhyText();
+                    bumpBackoff(ctx, t);
+                    return t;
+                }
+                // 进程在跑但取不到帧（典型：mgrab locate 预算用尽/堆内暂无 JPEG）：
+                // 仅告警 + 退避，不 wipe、不重启，避免把正在定位的进程反复杀掉。
+                t.action = Action.IDLE;
+                t.note = "mgrab 进程在跑（mmpid=" + mmPid + "）但取不到帧：" + status.mmWhyText()
+                        + "；仅告警，不重启/不重投";
                 bumpBackoff(ctx, t);
                 return t;
             }
 
-            // ok=1 但守护/取帧未存活 → 自愈，不整包重装（v2 必改 2 档1/档2）
-            if (!status.grabAlive() || !status.bootAlive()) {
+            // ok=1 但未达健康（如 mm_live=0）：新链路同样只按进程态分档，不再用 boot/base 旧字段。
+            if (status.mmProc >= 0 && status.mmProc == 0) {
                 if (t.tier2Fails >= TIER2_AFTER) {
                     t.action = Action.REBUILD_BASE;
-                    t.note = "档2：守护重启已连续失败 " + t.tier2Fails + " 次，改走 --once 验证 + 基准重建";
+                    t.note = "档2：重启已连续失败 " + t.tier2Fails + " 次，改走一次验证 + 重启";
                 } else {
                     t.action = Action.RESTART_DAEMON;
-                    t.note = "档1：grab=" + status.grab + " boot=" + status.boot + "，就地重启守护（不整包重装）";
+                    t.note = "档1：mm_proc=0，就地重启 mgrab";
                 }
-                bumpBackoff(ctx, t);
-                return t;
-            }
-
-            // grab/boot 都在但基准缺失：非致命，重建即可
-            if (!status.baseOk()) {
-                t.action = Action.REBUILD_BASE;
-                t.note = "base=" + status.base + "，帧基准缺失，重建（非致命）";
                 bumpBackoff(ctx, t);
                 return t;
             }

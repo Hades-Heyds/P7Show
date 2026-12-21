@@ -68,6 +68,31 @@ public class SrReceiverService extends Service {
     }
 
     /**
+     * v2.3.0beta33：车机接收端<b>真实 bind 成功</b>的端口；服务未运行或尚未 bind 返回 0。
+     *
+     * <p>与 {@link #listenPort()} 的区别：{@code listenPort()} 在服务刚创建、bind 尚未完成时
+     * 会先返回配置期望端口（onCreate 中的 {@code sListenPort = sWantPort}）。部署器写仪表
+     * {@code /data/sr/port} 必须用本方法，避免把配置端口写进仪表、实际却监听在回退端口
+     * （7000 被占时退到 7001/7002），导致 srfwd 连错端口。</p>
+     */
+    public static int boundPort() {
+        SrReceiverService inst = sInst;
+        if (inst == null || !sRunning) {
+            return 0;
+        }
+        ServerSocket s = inst.server;
+        if (s == null || s.isClosed() || !s.isBound()) {
+            return 0;
+        }
+        try {
+            int p = s.getLocalPort();
+            return (p > 0 && p < 65536) ? p : 0;
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
      * 取数帧端口配置变更通知：若服务在跑且配置端口变化，关闭旧监听 socket，
      * accept 线程下一轮 ensureServer() 会按新配置端口重新探测绑定。
      */

@@ -321,23 +321,50 @@ public final class SrDeployer115 {
             r.fileOk = ok;
             r.verifyBad = bad;
 
-            /* ⑤ 写接收端口（纯数字、无换行）+ 回读校验 */
-            if (peerPort > 0) {
-                byte[] pbytes = String.valueOf(peerPort).getBytes(UTF8);
+            /* ⑤ 写接收端口（纯数字、无换行）+ 回读校验
+             * v2.3.0beta33：peerPort 是配置期望端口，车机接收端可能因 7000 被占而回退到 7001/7002。
+             * 旧实现直接写期望端口，会把 SrReceiverService.syncPortToMeter() 刚回写的真实监听端口覆盖掉，
+             * 紧接着拉起的 srboot.sh 读 /data/sr/port 后把错端口传给 srfwd/srwatch → srfwd 连错端口。
+             * 现在写之前先取车机真实 bind 端口：未 bind 则确保服务已启动并短暂等待；拿不到才回退期望端口。 */
+            int effPort = peerPort;
+            int bound = SrReceiverService.boundPort();
+            if (bound <= 0 && ctx != null) {
+                try {
+                    SrRuntime.ensureService(ctx);
+                } catch (Throwable t) {
+                    log(cb, r, "确保车机接收服务启动失败：" + safe(t));
+                }
+                long deadline = System.currentTimeMillis() + 3000L;
+                while (bound <= 0 && System.currentTimeMillis() < deadline) {
+                    sleepQuiet(150L);
+                    bound = SrReceiverService.boundPort();
+                }
+            }
+            if (bound > 0) {
+                effPort = bound;
+                if (bound != peerPort) {
+                    log(cb, r, "车机接收端实际监听 " + bound + "（配置期望 " + peerPort
+                            + "，按实际端口写入 " + PORT_FILE + "）");
+                }
+            } else if (peerPort > 0) {
+                log(cb, r, "车机接收端未确认 bind 端口，按配置期望端口 " + peerPort + " 写入 " + PORT_FILE);
+            }
+            if (effPort > 0) {
+                byte[] pbytes = String.valueOf(effPort).getBytes(UTF8);
                 try {
                     ftp.stor(FTP_DIR + "/" + PORT_FILE, pbytes);
                     byte[] pback = ftp.retr(FTP_DIR + "/" + PORT_FILE);
                     boolean same = pback != null && Arrays.equals(pbytes, pback);
-                    log(cb, r, "下发车机监听端口 " + peerPort + (same ? "（回读一致）" : "（回读不一致）"));
+                    log(cb, r, "下发车机监听端口 " + effPort + (same ? "（回读一致）" : "（回读不一致）"));
                     if (!same) {
                         bad++;
-                        r.errors.add(PORT_FILE + ": 回读不一致（写 " + peerPort + " / 读 "
+                        r.errors.add(PORT_FILE + ": 回读不一致（写 " + effPort + " / 读 "
                                 + (pback == null ? -1 : new String(pback, UTF8).trim()) + "）");
                     }
                 } catch (IOException e) {
                     bad++;
                     r.errors.add(PORT_FILE + ": 写入失败 " + safe(e));
-                    log(cb, r, "下发车机监听端口 " + peerPort + " 失败：" + safe(e));
+                    log(cb, r, "下发车机监听端口 " + effPort + " 失败：" + safe(e));
                 }
                 r.verifyBad = bad;
             }
@@ -369,7 +396,7 @@ public final class SrDeployer115 {
                     monTxt = removed ? (MON_FLAG + " 已删除历史文件") : (MON_FLAG + " 不写");
                 }
             }
-            r.step("写运行参数", PORT_FILE + "=" + peerPort + "，" + monTxt
+            r.step("写运行参数", PORT_FILE + "=" + effPort + "，" + monTxt
                     + "，模式=" + (MODE_AUTO.equals(mode) ? "auto（仪表侧自动判定）" : mode), true);
 
             /* ⑦ 投送结论（对齐 SRViewer：有不一致才失败，中止后续拉起） */

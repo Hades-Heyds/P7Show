@@ -401,7 +401,9 @@ public final class MinimapBridge {
             public void run() {
                 String text;
                 try {
-                    text = MmRpcDeployer.statusText();
+                    // v2.3.0beta33：地图链路只看 mgrab（Mm7）状态；MmRpcDeployer.statusText() 现为
+                    // p7setup.sh u（SR 域）+ Mm7 地图域合并版，其 ok 是 p7setup 的 ok=1，不能作地图判据。
+                    text = Mm7.statusText();
                 } catch (Throwable t) {
                     text = "status_probe_failed:" + t;
                 }
@@ -487,7 +489,9 @@ public final class MinimapBridge {
         // 取图侧连续失败 5 次会置位探针请求，这里用一条只读命令确认通道是否真的不可用，
         // 探针结果（heal| probe_ok=）是熔断能否恢复的唯一依据。
         if (MiniMapRxService.consumeProbeRequest()) {
-            final String probeIp = MmRpcDeployer.localIp();
+            // v2.3.0beta34：探针目标是仪表 30510（172.20.1.40），旧代码误用 localIp()=车机自身
+            // 172.20.1.45 → 每次 probe 都 ECONNREFUSED，probe_ok 恒 0 还把 MeterRpc 连接失败计数推高。
+            final String probeIp = MmRpcDeployer.HOST;
             new Thread(new Runnable() {
                 @Override
                 public void run() {
@@ -1102,7 +1106,8 @@ public final class MinimapBridge {
             @Override
             public void run() {
                 try {
-                    String text = MmRpcDeployer.statusText();
+                    // v2.3.0beta33：同上，地图链路态只取 Mm7.statusText()
+                    String text = Mm7.statusText();
                     lastStatusText = text;
                     MmRpcDeployer.Status st = MmRpcDeployer.parseStatus(text);
                     boolean up = st.l1();
