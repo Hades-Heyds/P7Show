@@ -116,7 +116,10 @@ public final class NavStreamServer {
                 sock = srv.accept();
                 sock.setSoTimeout(READ_TIMEOUT_MS);
                 sock.setTcpNoDelay(true);
-                Log.i(TAG, name + " connected from " + sock.getRemoteSocketAddress());
+                // beta36：p7nav.sh 改 4s 短轮次（每轮新建连接），只在首次/每 200 次记录一次，避免刷日志
+                if (!nav || navReconn == 0 || (navReconn % 200) == 0) {
+                    Log.i(TAG, name + " connected from " + sock.getRemoteSocketAddress());
+                }
                 spawnReader(sock, nav);
                 // beta70 修复：连接已移交读线程，accept 线程必须放弃所有权。
                 // 此前 finally 里无条件 closeQuietly(sock)，读线程刚拿到 InputStream

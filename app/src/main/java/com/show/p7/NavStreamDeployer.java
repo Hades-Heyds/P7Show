@@ -122,7 +122,7 @@ public final class NavStreamDeployer {
             String out = execSh(startCommand());
             lastLog = (out == null ? "" : out.trim());
             Log.i(TAG, "deploy: start -> " + lastLog);
-            sleepQuietly(900L);
+            sleepQuietly(1200L);
             navOk = alive(NAV_PID, NAV_SH);
             carOk = alive(CAR_PID, CAR_SH);
             if (!navOk || !carOk) {
@@ -198,7 +198,7 @@ public final class NavStreamDeployer {
             String want = DIR + "/" + script;
             execSh("P=$(cat " + DIR + "/" + pidFile + " 2>/dev/null); "
                     + "if [ -n \"$P\" ]; then A=$(tr \"\\0\" \"\\n\" < /proc/$P/cmdline 2>/dev/null | sed -n \"2p\"); "
-                    + "if [ \"$A\" = \"" + want + "\" ]; then kill $P 2>/dev/null; sleep 1; kill -9 $P 2>/dev/null; fi; fi; "
+                    + "if [ \"$A\" = \"" + want + "\" ]; then kill $P 2>/dev/null; kill -9 -- -$P 2>/dev/null; sleep 1; kill -9 $P 2>/dev/null; fi; fi; "
                     + "rm -f " + DIR + "/" + pidFile);
             Log.i(TAG, "stopScript " + script);
         } catch (Throwable ignored) {
@@ -249,6 +249,8 @@ public final class NavStreamDeployer {
                     try {
                         boolean navAlive = alive(NAV_PID, NAV_SH);
                         boolean carAlive = alive(CAR_PID, CAR_SH);
+                        // beta36-2：p7nav.sh 每轮（约 4s）输出一行心跳，navAt 持续刷新；因此「45s 无新行」可以可靠地
+                        // 区分「脚本活着但暂无导航日志」(有心跳，不误杀) 与「推流/脚本真挂了」(无心跳，重拉)。
                         boolean navStale = navAlive && streamStale(true);
                         boolean carStale = carAlive && streamStale(false);
                         if (navStale) {

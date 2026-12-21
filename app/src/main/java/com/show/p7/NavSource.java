@@ -31,8 +31,8 @@ public final class NavSource {
     /** 导航进程包名 */
     private static final String NAV_PKG = "com.xiaopeng.montecarlo";
 
-    /** 过期兜底：90 s（源码注释写"3 分钟"是残留，实际 90 s） */
-    private static final long HOLD_MS = 90000L;
+    /** 过期兜底：150 s（导航广播/实时行停放时约 60s 一条；90s 窗口在停放时太窄，容易把卡片误隐藏） */
+    private static final long HOLD_MS = 150000L;
 
     /** 轮询周期：源码 200 ms，P7Show 侧 ADB 通道与车辆数据轮询共用，放慢到 1500 ms */
     private static final int POLL_MS = 1500;
@@ -123,6 +123,45 @@ public final class NavSource {
         }, "p7-nav");
         t.setDaemon(true);
         t.start();
+        // beta36 r3：常驻流兜底轮询 + 启动/重启预热。
+        // 常驻流只推「连接之后」的新行；App 重启后 updateNaviInfo（约 1 分钟一条）要等到下一分钟才有，
+        // 期间卡片缺转向图标与剩余时间。这里先做最多 8 次（约 12s）的预热轮询，从 logcat 历史里把
+        // 最近的 updateNaviInfo / link left distance 读回来；之后仅当常驻流静默超过 9s 才轮询兜底。
+        Thread fb = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int primeLeft = 8;
+                long lastTryAt = 0L;
+                while (true) {
+                    try {
+                        AdbClient c = adb;
+                        if (c != null && c.isConnected()) {
+                            long now = System.currentTimeMillis();
+                            boolean needPrime = primeLeft > 0 && (routeSec < 0 || maneuverId < 0);
+                            boolean silent = !streamFreshWithin(9000L);
+                            if (needPrime || silent) {
+                                long gap = needPrime ? 1500L : 2000L;
+                                if (now - lastTryAt >= gap) {
+                                    lastTryAt = now;
+                                    fallbackPolls++;
+                                    if (needPrime) primeLeft--;
+                                    poll();
+                                }
+                            }
+                        }
+                    } catch (Throwable th) {
+                        // 兜底轮询异常不能杀死线程
+                    }
+                    try {
+                        Thread.sleep(700L);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
+        }, "p7-nav-fallback");
+        fb.setDaemon(true);
+        fb.start();
         Log.i(TAG, "NavSource started, pkg=" + NAV_PKG + " poll=" + POLL_MS + "ms");
     }
 
@@ -276,11 +315,14 @@ public final class NavSource {
             // 改为退化成全量 logcat + 关键字过滤，退出导航仍由 updateNaviStop/exitNavi 关键字清空。
             usePid = navPid > 0;
         }
+        // beta36 r4：P7 的 adb shell 不认单引号（raw `grep -E 'a|b'` 会被当字面量导致恒空），
+        // 改用无引号的 ERE：空格写成 `.`、分支写成 `\|`（实测 `... | grep -E a\|b | tail` 可正常取数）。
+        String pat = grepPat();
         String cmd;
         if (usePid) {
-            cmd = "logcat -v epoch -d --pid=" + navPid + " -t 400 | grep -E '" + GREP_KEYS + "' | tail -n 20";
+            cmd = "logcat -v epoch -d --pid=" + navPid + " -t 400 | grep -E " + pat + " | tail -n 20";
         } else {
-            cmd = "logcat -v epoch -d -t 800 | grep -E '" + GREP_KEYS + "' | tail -n 30";
+            cmd = "logcat -v epoch -d -t 4000 | grep -E " + pat + " | tail -n 30";
         }
         String out = exec(c, cmd);
         if (out == null) {
@@ -317,6 +359,21 @@ public final class NavSource {
             }
         }
         return -1;
+    }
+
+    /** beta36 r4：GREP_KEYS → 无引号 ERE（空格→`.`，`|`→`\|`），供 raw adb shell 的 grep -E 使用。 */
+    private static String grepPat() {
+        try {
+            String[] parts = GREP_KEYS.split("\\|");
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < parts.length; i++) {
+                if (i > 0) sb.append("\\|");
+                sb.append(parts[i].replace(" ", "."));
+            }
+            return sb.toString();
+        } catch (Throwable t) {
+            return "updateNaviInfo";
+        }
     }
 
     private static String exec(AdbClient c, String cmd) {
@@ -379,6 +436,15 @@ public final class NavSource {
                 rn = clean(rn);
                 if (rn.length() > 0) {
                     road = rn;
+                }
+            }
+            // beta36：实时行同时带 total distance（全程剩余里程），比 updateNaviInfo 的 60s 广播更新鲜
+            int td = line.indexOf("total distance:");
+            if (td >= 0) {
+                int v = leadingInt(line.substring(td + 15).trim());
+                if (v >= 0 && v < 2000000) {
+                    routeM = v;
+                    at = now;
                 }
             }
             return;
@@ -445,7 +511,10 @@ public final class NavSource {
                 guideAt = now;
             }
             v = navi.optInt("nextManeuverID", -1);
-            if (v >= 0 && now - lastTtsAt > 300000L) {
+            // beta36：实测 12-21 该固件 updateNaviInfo 的 nextManeuverID 与高德图标编号同表
+            // （nextManeuverID=3 时原生卡片为右转箭头）。不再因为近期有播报而丢弃最新编号；
+            // 箭头优先级由 iconKind() 统一裁决（onShowNaviManeuver > 当前层播报 > 本编号高德表 > 旧兜底）。
+            if (v >= 0) {
                 maneuverId = v;
                 guideAt = now;
             }
@@ -473,6 +542,9 @@ public final class NavSource {
                 at = now;
             }
             String hhmm = extractHhmm(navi.optString("routeRemainTimeStr", ""));
+            if (hhmm.length() == 0) {
+                hhmm = extractHhmm(navi.optString("routeRemainTimeHourMinuteStr", ""));
+            }
             if (hhmm.length() > 0) {
                 arrive = hhmm;
                 at = now;
@@ -537,8 +609,19 @@ public final class NavSource {
         if (ttsKind.length() > 0 && ttsKindFor >= 0 && ttsKindFor == maneuverId) {
             return ttsKind;
         }
+        // 2.5) beta36：本固件 updateNaviInfo.nextManeuverID 与高德图标同表（实车 nextManeuverID=3 = 右转），
+        //      作为没有 onShowNaviManeuver / 播报时的主依据；认不出再落旧猜表
+        String mk = kindOfManeuverTable(maneuverId);
+        if (mk.length() > 0) {
+            return mk;
+        }
         // 3) 旧猜表：只在老固件不打 onShowNaviManeuver 时才会走到这里
         return kindOfLegacy(maneuverId);
+    }
+
+    /** beta36：updateNaviInfo.nextManeuverID → 高德图标编号同表（见 handleLine 注释与实车 12-21 验证） */
+    private static String kindOfManeuverTable(int id) {
+        return id >= 0 ? kindOfAmap(id) : "";
     }
 
     /** 第二个路口的转向种类（多条指引用）；只有复合播报能给出 */

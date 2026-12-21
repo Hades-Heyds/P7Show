@@ -814,9 +814,8 @@ public class MainActivity extends Activity {
         // v2.3.0beta35：旧 FTP 急救桥（SrRescueBridge，面向已下线的 mmhttp5/p7assist 旧链路）已移除，不再注册 JS 接口。
 
         // ---------- v2.2.25-beta40：左上角导航信息卡片的数据桥 ----------
-        // beta71：导航信息同步功能停用（组件与桥保留，不启用）。NavSource 轮询不启动，
-        // 导航卡片自动回退显示时间日期；后续需要恢复时取消下面一行注释即可。
-        // NavSource.start(adbClient);
+        // beta71 曾停用；v2.3.0beta36 按要求重开导航卡片：NavSource.start 负责常驻流静默时的 ADB 轮询兜底。
+        NavSource.start(adbClient);
         webView.addJavascriptInterface(new AndroidNavBridge(), "AndroidNavBridge");
 
         // v2.0.4-beta2：应用启动时若 ADB 未连接则自动尝试连接一次（默认 127.0.0.1:5050，与前端输入框一致）；

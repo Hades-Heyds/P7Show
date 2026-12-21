@@ -103,14 +103,8 @@
   #rangeKmVal { font-size: 2.1vw; font-weight: 500; line-height: 1; letter-spacing: 0.01em; }
   #rangeKmUnit { font-size: 1.35vw; font-weight: 400; line-height: 1; opacity: 0.85; margin-left: 0.12em; }
   .rangeSep { font-size: 1.7vw; line-height: 1; opacity: 0.4; }
-  #rangeArrLbl { font-size: 1.9vw; font-weight: 400; line-height: 1; opacity: 0.8; }
-  /* beta50：到达剩余里程（#navEtaSoc）颜色跟随歌词颜色唯一来源（原写死 #2ee06a），
      .warn（无法到达）保留红色告警、.na（无数据）继承歌词色降透明度，两者都不吃自定义颜色以外的取值 */
-  #navEtaSoc { color: var(--lyric-color, #ffffff); font-weight: 600; white-space: nowrap; flex: 0 0 auto; font-size: 1.9vw; line-height: 1; }
-  #navEtaSoc.warn { color: #ff5252; opacity: 1; }
-  #navEtaSoc.na { color: inherit; opacity: 0.55; }
   /* 导航未开启 / 到达剩余里程不可用时，整段（分隔点 + 「剩余」 + 数值）直接 display:none，DOM 中不留占位宽度 */
-  #navEtaSoc[data-off="1"] { display: none !important; }
   #rangeBar {
     width: 22.5vw; /* v1.51：长度不变（22.5vw），高度减半 */
     height: 0.65vw;
@@ -271,66 +265,75 @@
   #clockDate { display: flex; flex-direction: column; gap: 0.3vw; opacity: 0.92; margin-top: 0.6vw; }
   #clockWeek { font-size: 2.6vw; font-weight: 400; }
   #clockDay { font-size: 5.6vw; font-weight: 600; } /* 日期基准 = 原时间字号 7vw × 0.8 */
-  /* ===== v2.2.25-beta42：导航卡片排版改为参考图一（附件 1000108532.jpg）=====
-     版面：左「大转向箭头」+ 右「大号距离数值 / 单位」与下方「路名」，右上角小字「随后 xxx」；
-     中间一条细横线 = 导航进度条（样式沿用原胶囊绿底 + 灰条 + 白点，不改为普通分割线）；
-     下半区左「总里程 时长」、右「到达时刻」，最底部单独一行「到达剩余电量」。
-     卡片 left / top / width 由 JS 取小地图模块打开状态的实测矩形写入，高度取 #clock 实时矩形；
-     背板仍是透明磨砂玻璃（rgba(52,56,64,0.24) + blur(22px) saturate(150%)、无描边、无投影、圆角 1.5vh）。
-     无导航数据时整卡 display:none，#clock 原样显示时间日期（回退）。 */
+  /* ===== v2.3.0beta36：导航卡片重做（左上，磨砂玻璃渐变 + 大转向图标 + 路名距离 + 底部三项小字）=====
+   位置/宽度仍由 JS layout() 实测写入（左缘与小地图/时钟对齐、顶边在左上续航行下方），
+   高度=时钟高度×1.06，通过 --nh 传给内部所有 calc()，全屏/七分屏/三分屏等比缩放。
+   内部：主行（蓝色玻璃图标块 + 右侧大号距离/路名）→ 底部小字行（用时 · 剩余里程 · 到达剩余）→ 底部 3px 进度线。
+   电量相关（到达剩余电量/里程）不再挂在左上电量行，统一在卡片底部以「到达剩余 XX公里」展示。 */
   #navCard {
-    position: fixed; left: 0; top: 15vw; z-index: 8; display: none; box-sizing: border-box;
-    padding: 0.4vw 1.4vw; border-radius: 1.5vh; overflow: hidden; color: #ffffff;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; line-height: 1.1;
-    background: rgba(52, 56, 64, 0.24);
-    border: none;
-    -webkit-backdrop-filter: blur(22px) saturate(150%);
-    backdrop-filter: blur(22px) saturate(150%);
-    box-shadow: none;
+    --nh: 150px;
+    position: fixed; left: 0; top: 0; z-index: 8; display: none; box-sizing: border-box;
+    border-radius: calc(var(--nh) * 0.155);
+    overflow: hidden; color: #ffffff;
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    line-height: 1.12;
+    background: linear-gradient(138deg, rgba(74, 86, 108, 0.62) 0%, rgba(44, 53, 72, 0.52) 46%, rgba(26, 32, 48, 0.50) 100%);
+    -webkit-backdrop-filter: blur(26px) saturate(155%);
+    backdrop-filter: blur(26px) saturate(155%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 calc(var(--nh) * 0.055) calc(var(--nh) * 0.17) rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    padding: calc(var(--nh) * 0.075) calc(var(--nh) * 0.155) calc(var(--nh) * 0.075) calc(var(--nh) * 0.155);
     pointer-events: none; -webkit-user-select: none; user-select: none;
-    /* beta43：与小地图 #mmCard 完全一致的双向渐变遮罩——四边向内淡出至透明，背板不留可见边界 */
-    -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%),
-      linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%);
-    -webkit-mask-composite: source-in;
-    mask-image: linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%),
-      linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%);
-    mask-composite: intersect;
+  }
+  #navCard::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(120% 95% at 0% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 58%);
   }
   body.nav-card-on #navCard { display: flex; flex-direction: column; justify-content: space-between; }
   body.nav-card-on #clock { visibility: hidden; }
-  /* beta45：第一行改为「箭头 / 距离 / 路名」三件并排；第二行改为「剩余里程 / 到达时间 / 剩余续航」三件同一行 */
-  #navCard .navRow { display: flex; align-items: center; justify-content: space-between; gap: 0.6vw; min-width: 0; padding: 0 2%; }   /* beta43：内容整体向中间收拢 */
-  #navCard .navTop { align-items: center; justify-content: flex-start; gap: 0.4vw; }
-  #navCard #navArw { font-weight: 700; line-height: 1; flex: 0 0 auto; }
-  #navCard #navDistRow { display: flex; align-items: baseline; gap: 0.12vw; flex: 0 0 auto; }
-  #navCard #navSegVal { font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
-  #navCard #navSegUnit { font-weight: 500; opacity: 0.95; line-height: 1; }
-  #navCard #navRoad { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; opacity: 0.96; line-height: 1.05; }
-  /* beta54：第一行「随后」前缀标签（小字、次要色，随第一行字号等比缩放，不占额外高度） */
-  #navCard #navThenLbl { flex: 0 0 auto; font-size: 0.9em; font-weight: 500; opacity: 0.72; letter-spacing: 0; line-height: 1; }
-  #navCard #navThenLbl[data-off="1"] { display: none; }
-  /* beta49：卡片重排（照附件截图）——行序变为「第一行 箭头/距离/路名」→「第二行 剩余公里数 · 预计行驶时间 · 预计到达时间」→「进度条（卡片最底部）」。
-     原第二行最右的「到达剩余里程」#navEtaSoc 已整体上移到左上续航行最右侧（见 #rangeSub / #navEtaSoc 规则），
-     卡片最下方一行只剩「剩余公里数」与「预计到达时间」两件。 */
-  #navCard .navBottom { justify-content: space-between; gap: 0.8vw; white-space: nowrap; }
-  /* 卡片最底部 = 导航进度条：样式沿用原版（胶囊绿底 + 灰条 + 白点），位置由卡片中部改为最底部 */
-  #navCard #navBar {
-    position: relative; flex: 0 0 auto;   /* beta45：左边界与上方电量续航条 #rangeBar 对齐，宽度由 layout() 实测写入 */
-    border-radius: 999px; background: #00c853; overflow: hidden;
-  }
-  #navCard #navBarFill {
-    height: 100%; width: 0%; border-radius: 999px; background: #9aa0a8;
-    transition: width 0.9s linear;
-  }
-  #navCard #navBarDot {
-    position: absolute; top: 50%; left: 0%; transform: translate(-50%, -50%);
-    border-radius: 50%; background: #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.28);
-  }
-  #navCard #navTrip { font-weight: 500; opacity: 0.95; white-space: nowrap; flex: 0 0 auto; }
-  #navCard #navEta { display: flex; align-items: center; gap: 0.5vw; font-weight: 500; opacity: 0.95; white-space: nowrap; flex: 0 0 auto; }
-  /* beta49：#navEtaSoc 已随「到达剩余里程」迁到左上续航行，配色/字重规则见顶部 #navEtaSoc 段 */
 
-  /* ===== v2.2.25-beta41：车道指引独立浮窗（改用参考图二样式的实心图标）=====
+  #navCard #navMain { position: relative; display: flex; align-items: center; gap: calc(var(--nh) * 0.10); min-width: 0; }
+  #navCard #navIconWrap {
+    flex: 0 0 auto; width: calc(var(--nh) * 0.60); height: calc(var(--nh) * 0.60);
+    border-radius: calc(var(--nh) * 0.185);
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(150deg, rgba(88, 160, 255, 0.78) 0%, rgba(46, 104, 220, 0.52) 55%, rgba(28, 72, 176, 0.42) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 calc(var(--nh) * 0.03) calc(var(--nh) * 0.085) rgba(8, 24, 70, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+  }
+  #navCard #navArw { display: flex; align-items: center; justify-content: center; width: 68%; height: 68%; color: #ffffff; line-height: 1; }
+  #navCard #navArw svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px rgba(8, 24, 70, 0.40)); }
+  #navCard #navArw svg.arwIn { animation: arwIn .24s ease-out; }
+  #navCard #navMainTxt { display: flex; flex-direction: column; justify-content: center; min-width: 0; flex: 1 1 auto; }
+  #navCard #navDistRow { display: flex; align-items: baseline; gap: calc(var(--nh) * 0.018); min-width: 0; }
+  #navCard #navSegVal { font-weight: 700; letter-spacing: -0.02em; line-height: 0.96; font-size: calc(var(--nh) * 0.365); font-variant-numeric: tabular-nums; }
+  #navCard #navSegUnit { font-weight: 600; opacity: 0.92; line-height: 1; font-size: calc(var(--nh) * 0.175); margin-left: 0.06em; }
+  #navCard #navRoad {
+    margin-top: calc(var(--nh) * 0.035);
+    font-size: calc(var(--nh) * 0.155); font-weight: 500; opacity: 0.94; line-height: 1.15;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+  }
+  #navCard #navMeta {
+    position: relative; display: flex; align-items: center; justify-content: space-between;
+    gap: calc(var(--nh) * 0.03); min-width: 0; white-space: nowrap;
+    font-size: calc(var(--nh) * 0.106); line-height: 1; color: rgba(255, 255, 255, 0.90);
+  }
+  #navCard #navMeta .navMetaItem { display: inline-flex; align-items: center; gap: calc(var(--nh) * 0.032); min-width: 0; flex: 0 0 auto; }
+  #navCard #navMeta .navMetaItem svg { display: block; width: calc(var(--nh) * 0.115); height: calc(var(--nh) * 0.115); flex: 0 0 auto; opacity: 0.78; }
+  #navCard #navMeta .navMVal { font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: 0.005em; }
+  #navCard #navMeta .navMLbl { font-size: 0.88em; font-weight: 400; opacity: 0.64; margin-right: calc(var(--nh) * -0.014); }
+  #navCard #navMeta .navMetaItem.warn .navMVal { color: #ffc46b; }
+  #navCard #navMeta .navMetaSep { flex: 0 0 auto; width: 1px; height: calc(var(--nh) * 0.105); background: rgba(255, 255, 255, 0.16); }
+  #navCard #navBar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: max(2px, calc(var(--nh) * 0.02));
+    background: rgba(255, 255, 255, 0.12); overflow: hidden; border-radius: 0;
+  }
+  #navCard #navBarFill { height: 100%; width: 0%; border-radius: 0 999px 999px 0; background: linear-gradient(90deg, #34d399 0%, #60a5fa 100%); transition: width 0.9s linear; }
+  #navCard #navBarDot { display: none; }
+  @keyframes arwIn { from { opacity: .18; transform: scale(.78); } to { opacity: 1; transform: scale(1); } }
+  body.sky-daylight #navCard { background: linear-gradient(138deg, rgba(60, 70, 90, 0.74) 0%, rgba(38, 46, 64, 0.66) 46%, rgba(26, 32, 48, 0.62) 100%); color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30); }
+
+/* ===== v2.2.25-beta41：车道指引独立浮窗（改用参考图二样式的实心图标）=====
      背景/磨砂/圆角沿用原卡片背板样式；数量按导航实际指引条数渲染，无指引时整块隐藏、不留空位。
      beta42：边缘改为与小地图模块一致的「周边渐变透明消失」效果（左右 + 上下两条线性渐变 intersect）。 */
   #laneFloat {
@@ -366,44 +369,7 @@
   #laneFloat .laneCell.on { color: #ffffff; }
   #laneFloat .laneCell.on svg { filter: drop-shadow(0 0 0.5vh rgba(255, 255, 255, 0.9)); }
 
-  /* ===== v2.2.25-beta52：导航卡第一列箭头改矢量（实时按转向种类换形状，不再是静态字符） ===== */
-  #navCard #navArw { display: inline-flex; align-items: center; justify-content: center; line-height: 1; flex: 0 0 auto; }
-  #navCard #navArw svg { display: block; width: 0.86em; height: 0.86em; fill: currentColor; stroke: currentColor; overflow: visible; }
-  #navCard #navArw svg.arwIn { animation: arwIn .24s ease-out; }
-  @keyframes arwIn { from { opacity: .18; transform: scale(.74); } to { opacity: 1; transform: scale(1); } }
-
-  /* ===== v2.2.25-beta52：主界面中央上方·多条道路指引浮窗 =====
-     左块给当前路口（大箭头 + 距离 + 路名），右块给「随后」下一个路口；没有下一步时右块收起。 */
-  #guideFloat {
-    position: fixed; left: 50%; top: 2.0vh; z-index: 9;
-    display: flex; align-items: center; gap: 1.4vh; box-sizing: border-box;
-    padding: 0.9vh 1.8vh; border-radius: 1.4vh; max-width: 58vw; white-space: nowrap;
-    background: rgba(52, 56, 64, 0.30);
-    -webkit-backdrop-filter: blur(22px) saturate(150%); backdrop-filter: blur(22px) saturate(150%);
-    color: #ffffff; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    text-shadow: 0 0 2px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .45);
-    pointer-events: none; opacity: 0; visibility: hidden;
-    transform: translateX(-50%) translateY(-0.8vh);
-    transition: opacity .24s ease, transform .24s ease, visibility .24s linear;
-  }
-  /* beta54：中央上方多步指引浮窗整体废弃——「随后」下一路口已并入导航卡第一行，DOM 保留但永久隐藏 */
-  #guideFloat { display: none !important; }
-  body.nav-guide-on #guideFloat { opacity: 1; visibility: visible; transform: translateX(-50%) translateY(0); }
-  #guideFloat .gfNow { display: flex; align-items: center; gap: 0.9vh; }
-  #guideFloat .gfIc { display: inline-flex; align-items: center; justify-content: center; }
-  #guideFloat #gfNowIc { width: 3.8vh; height: 3.8vh; }
-  #guideFloat #gfThenIc { width: 2.4vh; height: 2.4vh; color: rgba(255, 255, 255, .9); }
-  #guideFloat .gfIc svg { display: block; width: 100%; height: 100%; fill: currentColor; stroke: currentColor; }
-  #guideFloat .gfNowTxt { display: flex; flex-direction: column; line-height: 1.04; }
-  #guideFloat .gfDist { font-size: 2.1vh; font-weight: 700; letter-spacing: .01em; }
-  #guideFloat .gfDist #gfNowUnit { font-size: 0.52em; font-weight: 500; opacity: .8; margin-left: .12em; }
-  #guideFloat .gfRoad { font-size: 1.5vh; font-weight: 400; opacity: .88; }
-  #guideFloat .gfThen { display: flex; align-items: center; gap: 0.6vh; padding-left: 1.3vh; border-left: 1px solid rgba(255, 255, 255, .28); }
-  #guideFloat .gfThenTxt { font-size: 1.5vh; font-weight: 500; opacity: .94; }
-  #guideFloat .gfThenLbl { opacity: .66; margin-right: .3em; }
-  #guideFloat #gfThenName { margin-left: .35em; }
-  #guideFloat[data-then="0"] .gfThen { display: none; }
-  body.sky-daylight #navCard { background: rgba(52, 56, 64, 0.24); border: none; color: #ffffff; box-shadow: none; text-shadow: 0 0 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.45); }
+  /* beta36: legacy lane/guide/arrow css removed */
   /* v2.2.25-beta40：档位模块 D 档显示 SR 车速（数字 + 小号 km/h） */
   #gearSpeedVal .gsUnit { font-size: 0.34em; font-weight: 500; opacity: 0.78; margin-left: 0.15em; letter-spacing: 0; }
   /* v1.65：充电信息模块（续航条下方）：充电功率/电压/电流；字号与电量百分比 #rangeBattPct 一致（2.64vw）；仅充电场景显示 */
@@ -2937,17 +2903,15 @@
     <div id="rangeLeft">
       <div id="rangeMain"><span id="rangeName">我的P7</span></div>
       <div id="rangeSub">
-        <!-- beta49：续航区改为「剩余电量百分比 + 剩余里程」数值行（照附件截图），细电量条移到数值行下方。
+                <!-- beta49：续航区改为「剩余电量百分比 + 剩余里程」数值行，细电量条移到数值行下方。
              电池图标 #rangeInfoBatt 由 CSS 绘制（不使用字形，避免车机字体缺字显示方块）。
-             最右侧的「剩余 XX km」为到达剩余里程（#navEtaSoc 从导航卡片迁入），导航未开启或数据缺失时整段隐藏、不留空隙。 -->
+             v2.3.0beta36：到达剩余里程不再挂在电量行（原「剩余 剩XXkm」字号不协调且与卡片重复），
+             统一收进导航卡片底部小字「到达剩余 XX公里」；电量行只保留 电量% · 剩余续航 km。 -->
         <div id="rangeInfoRow">
           <span id="rangeInfoBatt"></span>
           <span id="rangeBattPct">--</span>
           <span class="rangeSep" id="rangeSepKm">·</span>
           <span id="rangeKm"><span id="rangeKmVal">--</span><span id="rangeKmUnit">km</span></span>
-          <span class="rangeSep" id="rangeArrSep" style="display:none">·</span>
-          <span id="rangeArrLbl" style="display:none">剩余</span>
-          <span id="navEtaSoc" data-off="1">--</span>
         </div>
         <div id="rangeBar"><div id="rangeBarFill"></div></div>
       </div>
@@ -3025,19 +2989,33 @@
        beta45：原第一行右上角「随后 xxx」小字整块移除（含 DOM 节点与 nextManeuverDist 渲染分支）
        beta41：车道指引已从卡片内移出，改为独立浮窗 #laneFloat（见下方）
        无导航数据（guide/route 均为 false）时整卡隐藏，#clock 回显时间日期。 -->
+  <!-- ===== v2.3.0beta36：导航卡片（重做）=====
+       数据源：AndroidNavBridge.getNav()（NavSource：常驻 p7nav.sh 流 + 静默时 ADB 轮询兜底；300ms 轮询去重）
+       显示条件：guide 或 route 为真；否则隐藏卡片、回显 #clock 时间日期（body.nav-card-on 切换）。
+       结构：主行[转向图标块 + 大号距离/路名] → 底部三项小字[用时/剩余里程/到达剩余预估里程] → 底部进度线。 -->
   <div id="navCard">
-    <div class="navRow navTop">
-      <!-- beta52：箭头改为矢量图标容器，内容由 paintArrow() 按实时转向种类绘制（原先是写死的静态字符） -->
-      <span id="navArw"></span>
-      <!-- beta54：第一行整行换成「随后」下一个路口（箭头 + 距离 + 转向名），与中央浮窗右块同源；
-           无下一步数据时自动收起「随后」标签并回退显示当前路口「箭头 + 距离 + 路名」。 -->
-      <span id="navThenLbl" data-off="1">随后</span>
-      <div id="navDistRow"><span id="navSegVal">--</span><span id="navSegUnit">公里</span></div>
-      <div id="navRoad"></div>
+    <div id="navMain">
+      <div id="navIconWrap"><span id="navArw"></span></div>
+      <div id="navMainTxt">
+        <div id="navDistRow"><span id="navSegVal">--</span><span id="navSegUnit">米</span></div>
+        <div id="navRoad"></div>
+      </div>
     </div>
-    <div class="navRow navBottom">
-      <div id="navTrip">--</div>
-      <div id="navEta"><span id="navArrive">--</span></div>
+    <div id="navMeta">
+      <span class="navMetaItem" id="navTimeItem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 6.8V12l3.6 2.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="navMVal" id="navTimeVal">--</span>
+      </span>
+      <span class="navMetaSep"></span>
+      <span class="navMetaItem" id="navDistItem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 19.5 9.3 4.5h5.4l3.8 15" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="M8.5 14.6h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="navMVal" id="navDistVal">--</span>
+      </span>
+      <span class="navMetaSep"></span>
+      <span class="navMetaItem" id="navRangeItem">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.6" y="7.4" width="16" height="9.2" rx="2.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M21 10.4v3.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M6 12h6.2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <span class="navMLbl">到达剩余</span><span class="navMVal" id="navArrRangeVal">--</span>
+      </span>
     </div>
     <div id="navBar"><div id="navBarFill"></div><div id="navBarDot"></div></div>
   </div>
@@ -12844,7 +12822,6 @@
         return mainV;
       }
       // 把歌词颜色同步到左上续航行：文字色统一挂在 #rangeInfoRow，子节点（百分比/里程/单位/「剩余」）靠继承；
-      // #navEtaSoc 的 .warn（无法到达）/ .na（无数据）在 CSS 里保留各自语义，不吃这里下发的颜色。
       function syncRangeColor() {
         var c = readLyricColors();
         var rowEl = document.getElementById('rangeInfoRow');
@@ -20165,146 +20142,103 @@
        数据来源：车机侧 NavSource（logcat 轮询 montecarlo）→ MainActivity 注册的 AndroidNavBridge.getNav()
        契约：{ ok, guide, route, maneuver, segment, nextManeuverDist, road, dist, time, arrive }（dist=米、time=秒）
        前端策略：300ms 轮询 + 原始串去重 + JSON 异常保护；guide/route 均为假时整卡隐藏、回显时间日期。 -->
-  <script>
+    <script>
     (function () {
+      /* ===== v2.3.0beta36：左上角导航卡片（重做）=====
+         数据契约（AndroidNavBridge.getNav() / NavSource.json()）：
+           { ok, guide, route, turn, turnName, nextTurn, nextTurnName, nextDist,
+             maneuver, segment, nextManeuverDist, road, dist, time, arrive }
+           dist=米、time=秒、segment=距下一路口米数、maneuver=nextManeuverID（与高德图标编号同表）。
+         显示：大转向图标 + 大号距离/路名；底部小字：用时 · 剩余里程 · 到达剩余（当前续航 − 剩余里程）。
+         原始串与续航快照都没变时 300ms 轮询直接返回，不做 DOM 更新。 */
       var bridge = window.AndroidNavBridge;
       var HAS_NAV = !!(bridge && typeof bridge.getNav === 'function');
       var navLastRaw = '';
-      var navStartDist = -1;              // 本次导航起始总里程（米）：进度条分母（源代码不含全程里程）
-      var MANEUVER = { 0: '↑', 1: '↰', 2: '↱', 3: '↶', 4: '↷', 5: '↖', 6: '↗' };
+      var navLastSnap = '';
+      var navStartDist = -1;
+      var el = {};
+      function q(id) { return document.getElementById(id); }
 
-      /* ===== v2.2.25-beta52：实时转向箭头 + 多条指引 =====
-         老板要求「指哪指哪」：箭头形状必须跟着导航当前的转向动作走，不能再是一个写死的字符。
-         种类来源 = NavSource 的 turn 字段（高德编号 > 当前播报 > 旧猜表 三级裁决，见 NavSource.iconKind()）；
-         老固件只给 maneuver 编号时用 LEGACY_KIND 兜底。 */
-      var LEGACY_KIND = { 0: 'STRAIGHT', 1: 'LEFT', 2: 'RIGHT', 3: 'UTURN', 4: 'RIGHT', 5: 'SLIGHT_LEFT', 6: 'SLIGHT_RIGHT' };
-      var arwCharMode = null;         // 调试页把箭头切成字符时置为字符（null = 矢量图标模式）
+      /* 高德 AMapNaviIconType 兜底表：NavSource 已给出 turn，这里仅在只有 maneuver 的演示/旧数据时使用 */
+      var MANEUVER_KIND = {
+        2: 'LEFT', 3: 'RIGHT', 4: 'SLIGHT_LEFT', 5: 'SLIGHT_RIGHT', 6: 'HARD_LEFT', 7: 'HARD_RIGHT',
+        8: 'UTURN', 9: 'STRAIGHT', 10: 'VIA', 11: 'ENTRY_RING', 12: 'LEAVE_RING', 15: 'ARRIVE',
+        19: 'UTURN_RIGHT', 20: 'STRAIGHT'
+      };
+
+      /* 转向矢量图标：圆头粗路径 + 实心三角箭头（与原生导航卡片同语义：直行 / 左右转 / 斜向 / 掉头 / 环岛 / 到达 / 途经） */
       function turnSvg(kind, cls) {
         var K = kind || '';
         var open = '<svg class="' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true">';
+        var S = 'fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"';
         if (K === 'UTURN' || K === 'UTURN_RIGHT') {
-          // 标准掉头：左侧竖干上行 → 顶部半圆 → 右侧竖干下行 → 箭头压在下行末端（原先箭头没对齐竖干，看着像左转）
-          return open + '<path d="M8.4 20.8V11.4a3.5 3.5 0 0 1 7.0 0v6.6" fill="none" stroke-width="3.2" stroke-linecap="round"/>'
-            + '<polygon points="11.9,22.6 7.7,16.9 16.1,16.9" stroke="none"/></svg>';
+          return open + '<path d="M8.4 20.9V11.6a3.7 3.7 0 0 1 7.4 0v6.1" ' + S + '/>'
+            + '<polygon points="12.1,22.4 7.7,16.2 16.5,16.2" fill="currentColor"/></svg>';
         }
         if (K === 'ENTRY_RING' || K === 'LEAVE_RING') {
-          return open + '<circle cx="12" cy="12.6" r="6.6" fill="none" stroke-width="2.6"/>'
-            + '<polygon points="12,1.4 7.3,7.2 16.7,7.2" stroke="none"/></svg>';
+          return open + '<path d="M12 13.4V6.4" ' + S + '/>'
+            + '<circle cx="12" cy="14.8" r="5.2" ' + S + '/>'
+            + '<polygon points="12,1.4 7.4,7.4 16.6,7.4" fill="currentColor"/></svg>';
         }
         if (K === 'ARRIVE') {
-          return open + '<rect x="7.2" y="2.6" width="2.6" height="19.0" rx="1.2" stroke="none"/>'
-            + '<polygon points="10.4,3.4 20.6,7.1 10.4,10.8" stroke="none"/></svg>';
+          return open + '<rect x="7.4" y="2.6" width="2.8" height="19" rx="1.2" fill="currentColor"/>'
+            + '<polygon points="10.6,3.6 20.6,7.2 10.6,10.8" fill="currentColor"/></svg>';
         }
         if (K === 'VIA') {
-          return open + '<circle cx="12" cy="12" r="7.4" fill="none" stroke-width="2.6"/>'
-            + '<circle cx="12" cy="12" r="2.8" stroke="none"/></svg>';
+          return open + '<circle cx="12" cy="12" r="7.4" ' + S + '/><circle cx="12" cy="12" r="2.8" fill="currentColor"/></svg>';
         }
-        // 直行 / 未知：正上方箭头
-        var body = '<rect x="9.8" y="8.2" width="4.4" height="13.4" rx="1.2"/>'
-          + '<polygon points="12,1.8 5.8,9.6 18.2,9.6"/>';
-        if (K === 'STRAIGHT' || K === '') return open + '<g stroke="none">' + body + '</g></svg>';
-        // 左右 / 斜向 / 急转：同一套箭头按角度旋转（左右 90°、斜向 34°、急转 115° 略过水平但不朝下），形状统一、方向准确
-        var rot = { LEFT: -90, RIGHT: 90, SLIGHT_LEFT: -34, SLIGHT_RIGHT: 34, HARD_LEFT: -115, HARD_RIGHT: 115 }[K];
-        if (rot === undefined) rot = 90;
-        return open + '<g stroke="none" transform="rotate(' + rot + ' 12 12)">' + body + '</g></svg>';
+        if (K === 'LEFT' || K === 'HARD_LEFT') {
+          return open + '<path d="M15.9 20.8V13.1a4.1 4.1 0 0 0-4.1-4.1H8.2" ' + S + '/>'
+            + '<polygon points="2.0,9.0 8.7,4.4 8.7,13.6" fill="currentColor"/></svg>';
+        }
+        if (K === 'RIGHT' || K === 'HARD_RIGHT') {
+          return open + '<path d="M8.1 20.8V13.1a4.1 4.1 0 0 1 4.1-4.1h3.6" ' + S + '/>'
+            + '<polygon points="22.0,9.0 15.3,4.4 15.3,13.6" fill="currentColor"/></svg>';
+        }
+        var straight = '<path d="M12 21.4V8.6" ' + S + '/><polygon points="12,1.6 5.4,8.8 18.6,8.8" fill="currentColor"/>';
+        if (K === 'SLIGHT_LEFT' || K === 'SLIGHT_RIGHT') {
+          var deg = (K === 'SLIGHT_LEFT') ? -32 : 32;
+          return open + '<g transform="rotate(' + deg + ' 12 12)">' + straight + '</g></svg>';
+        }
+        return open + straight + '</svg>';
       }
-      function paintIc(node, kind, cls) {
-        if (!node) return;
-        var k = kind || '';
-        if (node.getAttribute('data-k') === k) return;      // 同一种类不重绘，省得每次轮询重建 DOM
-        node.setAttribute('data-k', k);
-        node.innerHTML = k ? turnSvg(k, cls) : '';
-      }
-      function kindOf(j) {
-        if (j && j.turn) return String(j.turn);
-        var mv = Number(j && j.maneuver);
-        return LEGACY_KIND[mv] || '';
-      }
+      var arwCharMode = null;
       function paintArrow(kind) {
         if (!el.arw) return;
-        if (arwCharMode !== null) {                        // 调试页选定了字符字形：回到字符模式
+        if (arwCharMode !== null) {
           if (el.arw.textContent !== arwCharMode) el.arw.textContent = arwCharMode;
           el.arw.removeAttribute('data-k');
           return;
         }
-        paintIc(el.arw, kind, 'arwIn');
+        var k = kind || '';
+        if (el.arw.getAttribute('data-k') === k) return;
+        el.arw.setAttribute('data-k', k);
+        el.arw.innerHTML = k ? turnSvg(k, 'arwIn') : '';
       }
-      // beta54：第一行「随后」前缀标签显隐（有下一步才显示）
-      function setThenLbl(on) {
-        if (!el.thenLbl) el.thenLbl = document.getElementById('navThenLbl');
-        if (!el.thenLbl) return;
-        if (on) el.thenLbl.removeAttribute('data-off'); else el.thenLbl.setAttribute('data-off', '1');
-      }
-      function guideDistText(m) {
-        if (!(m >= 0)) return ['--', ''];
-        if (m >= 1000) return [(m / 1000).toFixed(1), '公里'];
-        return [String(Math.max(10, Math.round(m / 10) * 10)), '米'];
-      }
-      // 中央上方浮窗：左块当前路口、右块「随后」下一个路口；没有下一步就把右块收起来
-      function renderGuide(j, kind) {
-        if (!el.gf) return;
-        var on = !!(j && j.guide && Number(j.segment) >= 0);
-        if (!on) {
-          if (document.body) document.body.classList.remove('nav-guide-on');
-          el.gf.setAttribute('data-then', '0');
-          return;
-        }
-        var d = guideDistText(Number(j.segment));
-        el.gfNowVal.textContent = d[0];
-        el.gfNowUnit.textContent = d[1];
-        el.gfRoad.textContent = j.road || '';
-        paintIc(el.gfNowIc, kind, 'arwIn');
-        var nk = j.nextTurn ? String(j.nextTurn) : '';
-        if (nk) {
-          paintIc(el.gfThenIc, nk, 'arwIn');
-          var dn = guideDistText(Number(j.nextDist));
-          el.gfThenVal.textContent = (dn[0] === '--') ? '' : (dn[0] + dn[1]);
-          el.gfThenName.textContent = j.nextTurnName || '';
-        } else {
-          el.gfThenVal.textContent = ''; el.gfThenName.textContent = '';
-          if (el.gfThenIc) { el.gfThenIc.setAttribute('data-k', ''); el.gfThenIc.innerHTML = ''; }
-        }
-        el.gf.setAttribute('data-then', nk ? '1' : '0');
-        if (document.body) document.body.classList.add('nav-guide-on');
-      }
-      var el = {};
-      function q(id) { return document.getElementById(id); }
-      function cache() {
-        el.card = q('navCard'); el.clock = q('clock');
-        el.arw = q('navArw'); el.segV = q('navSegVal'); el.segU = q('navSegUnit'); el.road = q('navRoad');
-        el.trip = q('navTrip'); el.arrive = q('navArrive'); el.etaSoc = q('navEtaSoc'); el.eta = q('navEta');
-        el.bar = q('navBar'); el.fill = q('navBarFill'); el.dot = q('navBarDot');
-        // beta45：原「随后 xxx」小字节点 #navNext 与底部电量独立行 #navSocRow 已整体移除，
-        //         电量 #navEtaSoc 并入第二行，不再单独缓存。
-        el.distRow = q('navDistRow');                                 // beta46：距离行容器（距离↔单位间距可调）
-        el.bottom = el.trip ? el.trip.parentNode : null;              // beta46：第二行容器（三件间距可调）
-        if (el.socIcon && !document.getElementById('navSocIcon')) el.socIcon = null;   // beta46：续航图标节点
-        el.lane = q('laneFloat');                 // beta41：车道指引独立浮窗（原卡片内 #navLane 已移除）
-        // beta52：中央上方多步道路指引浮窗（当前路口 + 随后下一个路口）
-        el.gf = q('guideFloat'); el.gfNowIc = q('gfNowIc'); el.gfThenIc = q('gfThenIc');
-        el.gfNowVal = q('gfNowVal'); el.gfNowUnit = q('gfNowUnit'); el.gfRoad = q('gfRoad');
-        el.gfThenVal = q('gfThenVal'); el.gfThenName = q('gfThenName');
-        // beta50：左上续航行（百分比 / 剩余里程 / 单位 / 「剩余」标签）——调试页 range 组的作用对象
-        el.rangeSub = q('rangeSub'); el.rangeRow = q('rangeInfoRow');
-        el.rangePct = q('rangeBattPct'); el.rangeKmVal = q('rangeKmVal');
-        el.rangeKmUnit = q('rangeKmUnit'); el.rangeArrLbl = q('rangeArrLbl');
-        el.btn = q('entrySettingsBtn');           // 浮窗顶部/高度/格宽的对齐基准（右上「设置」按钮）
+      function kindOf(j) {
+        if (j && j.turn) return String(j.turn);
+        var mv = Number(j && j.maneuver);
+        return MANEUVER_KIND[mv] || '';
       }
 
-      // ---------- 布局：长度 = 原长度（小地图可见宽度）的一半，高度/位置对齐 #clock ----------
-      var LANE_N = 1;                    // 车道格数（= 实际渲染的指引格数）：浮窗宽度 = 格数 × 设置按钮宽度
+      function cache() {
+        el.card = q('navCard'); el.clock = q('clock');
+        el.arw = q('navArw');
+        el.segV = q('navSegVal'); el.segU = q('navSegUnit'); el.road = q('navRoad');
+        el.timeVal = q('navTimeVal'); el.distVal = q('navDistVal'); el.arrRangeVal = q('navArrRangeVal');
+        el.rangeItem = q('navRangeItem');
+        el.bar = q('navBar'); el.fill = q('navBarFill');
+      }
+
+      /* 布局：left/width 取小地图模块实测矩形（与小地图/时钟左对齐），top 取左上续航区底边 + 小间距，
+         高度 = 时钟高度 × 1.06（隐藏时钟后卡片略高一点，内部排版更舒展），以 --nh 传给所有内部尺寸。 */
       function layout() {
         if (!el.card || !el.clock) return;
         var vw = window.innerWidth || document.documentElement.clientWidth || 1280;
         var vh = window.innerHeight || document.documentElement.clientHeight || 720;
         var r = el.clock.getBoundingClientRect();
         if (!r || r.height < 8) return;
-        var gap = Math.max(2, Math.round(vh * 0.006));
-        // beta44：纵向基准改为左上「电量续航条」的实测底边（top = 底边 + 小幅间距），不再用 #clock 底边。
-        // 续航条是 #rangeBar（高 0.65vw），但同一行 #rangeSub 里还并排 #rangeBattPct（字号 2.64vw），
-        // 只看 #rangeBar 底边会让卡片压住百分比数字；因此取 #rangeBar / #rangeSub / #rangeModule
-        // 三者底边的最大值——即「续航条这一行整体」的下沿。三档 modeFactor 下由 applyStatusBarSafeArea
-        // 重排位置与字号，本函数每 600 ms 定时执行一次，故三档都会跟着刷新。
+        var gap = Math.max(4, Math.round(vh * 0.007));
         var top = Math.round(r.bottom + gap);
         try {
           var rbBottom = -1;
@@ -20316,330 +20250,48 @@
             if (rr && rr.height >= 1 && rr.bottom > rbBottom) rbBottom = rr.bottom;
           }
           if (rbBottom > 0) top = Math.round(rbBottom + gap);
-        } catch (eR) { /* 取不到就沿用 #clock 底边兜底 */ }
-        // beta42：卡片「长度」直接取小地图模块打开状态的实测矩形（#mmStage 由 minimapView 在
-        // 全屏 / 七分屏 / 三分屏下分别写入：left 恒为 0、width = 小地图可见宽度），横向仍与小地图对齐。
+        } catch (eR) { /* 取不到续航模块就用 clock 底边兜底 */ }
+        if (top < 0) top = 0;
         var left = 0, w = 0;
-        var sr = null;
-        try { var st = document.getElementById('mmStage'); sr = st ? st.getBoundingClientRect() : null; } catch (e) { sr = null; }
-        if (sr && sr.width >= 8 && sr.height >= 8) {
-          left = Math.round(sr.left); w = Math.round(sr.width);   // 横向位置/长度仍取小地图实测
-          if (left < 0) left = 0;                 // 小地图滑入/滑出动画期间左缘可能为负，卡片不跟着跑出屏幕
-          if (top < 0) top = 0;
-        } else {
+        try {
+          var st = document.getElementById('mmStage');
+          var sr = st ? st.getBoundingClientRect() : null;
+          if (sr && sr.width >= 8 && sr.height >= 8) {
+            left = Math.round(sr.left); w = Math.round(sr.width);
+            if (left < 0) left = 0;
+          }
+        } catch (eS) { /* 小地图未启用时走下面兜底宽度 */ }
+        if (!(w >= 8)) {
           var mv = Number(window.__P7_MINI_VISW || 0);
-          if (!(mv > 0)) mv = vw * 0.40;
+          if (!(mv > 0)) mv = vw * 0.30;
           w = Math.round(Math.max(vw * 0.20, Math.min(mv, vw * 0.94)));
         }
-        if (w < 8) w = Math.round(vw * 0.32);
-        var h = r.height;
+        if (!(w >= 8)) w = Math.round(vw * 0.30);
+        var nh = Math.max(118, Math.round(r.height * 1.06));
         el.card.style.left = left + 'px';
         el.card.style.top = top + 'px';
         el.card.style.width = w + 'px';
-        el.card.style.height = Math.round(h) + 'px';
-        el.card.style.padding = (h * 0.10) + 'px ' + (h * 0.22) + 'px ' + (h * 0.06) + 'px ' + (h * 0.22) + 'px';   // beta43：左右内边距加大，元素向中间收拢
-        // beta45：第一行三件并排——箭头再放大一档，距离数值与箭头同字号，路名比它们小一档
-        el.arw.style.fontSize = (h * 0.54) + 'px';
-        el.segV.style.fontSize = (h * 0.54) + 'px';
-        el.segU.style.fontSize = (h * 0.26) + 'px';   // 单位（米/公里）跟随数值缩小，避免占宽
-        el.road.style.fontSize = (h * 0.34) + 'px';
-        // beta49：第二行只剩「剩余公里数 / 预计到达时间」两件（到达剩余里程已上移到左上续航行）
-        el.trip.style.fontSize = (h * 0.175) + 'px';
-        el.eta.style.fontSize = (h * 0.175) + 'px';
-        // beta49：#navEtaSoc 已迁到左上续航行，字号由 CSS（vw）+ 调试页 row2.socSize 比例接管，
-        //         这里不再按卡片高度写死 px，避免与续航行字号口径打架。
-        el.bar.style.height = Math.max(3, Math.round(h * 0.045)) + 'px';
-        el.dot.style.width = Math.round(h * 0.085) + 'px';
-        el.dot.style.height = Math.round(h * 0.085) + 'px';
-        // beta45：进度条左边界 = 上方电量续航条 #rangeBar 的左边界（像素级对齐，宽度补到内容区右沿）。
-        // #rangeModule.left 由 applyStatusBarSafeArea 按全屏/七分屏/三分屏三档写入，本函数每 600 ms 复算一次，
-        // 因此三档切换后进度条会自动跟随刷新，不写死像素。
-        try {
-          var rbEl = document.getElementById('rangeBar');
-          if (rbEl && el.bar) {
-            var rbR = rbEl.getBoundingClientRect();
-            var cR = el.card.getBoundingClientRect();
-            if (rbR && rbR.width >= 4 && cR && cR.width >= 8) {
-              var padL = h * 0.22;                                  // 与上方 el.card.style.padding 左内边距同一口径
-              var relL = Math.round(rbR.left - cR.left - padL);      // 相对内容区左沿的偏移
-              var contentW = Math.round(cR.width - padL * 2);
-              var barW = Math.max(24, contentW - relL);
-              el.bar.style.marginLeft = relL + 'px';
-              el.bar.style.marginRight = '0px';
-              el.bar.style.width = barW + 'px';
-            }
-          }
-        } catch (eBar) { /* 取不到续航条时沿用上一次写入的位移与宽度 */ }
-        layoutLane(vw, vh);
-        applyTune(h);          // beta46：小窗元素自定义下发后覆盖上面的写死值（未下发时不介入）
+        el.card.style.height = nh + 'px';
+        el.card.style.setProperty('--nh', nh + 'px');
       }
 
-      // ---------- beta46：小窗元素自定义（调试页下发参数后覆盖上面写死的字号 / 间距 / 进度条） ----------
-      // 只覆盖「调试页里调过的项」，未调过的项继续走上方的原有逻辑，因此默认画面与出包前完全一致。
-      var TUNE = null;            // 调试页下发的参数（仅含已调项）；null = 全按原逻辑
-      var tuneDirty = false;      // 是否已写过内联覆盖（用于「恢复默认」时清理残留）
-      function tn(g, k) {
-        if (!TUNE) return undefined;
-        var o = TUNE[g];
-        if (!o) return undefined;
-        var v = o[k];
-        if (v === undefined || v === null) return undefined;
-        if (typeof v === 'number' && !isFinite(v)) return undefined;
-        if (typeof v === 'string' && v === '') return undefined;
-        return v;
+      /* ----- 文本格式化 ----- */
+      function guideDistText(m) {
+        if (!(m >= 0)) return ['--', ''];
+        if (m >= 1000) return [(m / 1000).toFixed(1), '公里'];
+        return [String(Math.max(0, Math.round(m))), '米'];
       }
-      function tNum(g, k, def) {
-        var v = tn(g, k);
-        if (v === undefined) return def;
-        var num = Number(v);
-        return isFinite(num) ? num : def;
+      function fmtDur(sec) {
+        if (!(sec >= 0)) return '--';
+        var min = Math.floor(sec / 60);
+        if (min < 1) min = 1;
+        if (min < 60) return min + '分钟';
+        var h = Math.floor(min / 60), m = min % 60;
+        return h + '时' + (m > 0 ? (m + '分') : '');
       }
-      // 清掉本机制写过的内联样式，回到出包前的原始逻辑
-      function clearTune() {
-        if (!el.card) return;
-        var pairs = [
-          [el.arw, ['fontWeight', 'marginRight']],
-          [el.distRow, ['marginRight', 'columnGap']],
-          [el.road, ['fontWeight', 'lineHeight']],
-          [el.bottom, ['columnGap']],
-          [el.eta, ['fontWeight']],
-          [el.etaSoc, ['fontWeight']],
-          [el.bar, ['borderRadius', 'background', 'marginLeft', 'marginTop', 'marginBottom']],
-          [el.fill, ['background', 'borderRadius']]
-        ];
-        for (var i = 0; i < pairs.length; i++) {
-          var nd = pairs[i][0], props = pairs[i][1];
-          if (!nd || !nd.style) continue;
-          for (var j = 0; j < props.length; j++) nd.style[props[j]] = '';
-        }
-        var topRow = el.arw ? el.arw.parentNode : null;
-        if (topRow && topRow.style) topRow.style.columnGap = '';
-        // 图标节点不销毁，仅复位样式与字形，避免恢复默认后图标短暂消失
-        // beta49：#navEtaSoc 已迁到左上续航行，其字号/字重由调试页写入内联样式，恢复默认时一并清掉（回到 CSS 的 2.4vw）
-        if (el.etaSoc && el.etaSoc.style) { el.etaSoc.style.fontSize = ''; el.etaSoc.style.fontWeight = ''; }
-        if (el.socIcon) {
-          el.socIcon.style.display = '';
-          el.socIcon.style.fontSize = '';
-          el.socIcon.style.marginRight = '';
-          el.socIcon.textContent = '↑';
-        }
-        // beta50：续航行（range 组）写过的内联样式一并复位，回到 CSS 默认字号/间距/偏移
-        if (el.rangeSub && el.rangeSub.style) {
-          el.rangeSub.style.rowGap = '';
-          el.rangeSub.style.position = '';
-          el.rangeSub.style.left = '';
-          el.rangeSub.style.top = '';
-        }
-        if (el.rangeRow && el.rangeRow.style) el.rangeRow.style.columnGap = '';
-        if (el.rangePct && el.rangePct.style) { el.rangePct.style.fontSize = ''; el.rangePct.style.fontWeight = ''; }
-        if (el.rangeKmVal && el.rangeKmVal.style) { el.rangeKmVal.style.fontSize = ''; el.rangeKmVal.style.fontWeight = ''; }
-        if (el.rangeKmUnit && el.rangeKmUnit.style) el.rangeKmUnit.style.fontSize = '';
-        if (el.rangeArrLbl && el.rangeArrLbl.style) el.rangeArrLbl.style.fontSize = '';
-        // 歌词颜色复位：清掉 body 上被内联覆盖的 CSS 变量，回到样式表里的默认色，并立即重刷续航行/歌词层
-        try {
-          document.body.style.removeProperty('--lyric-color');
-          document.body.style.removeProperty('--lyric-color-dim');
-          if (window.__p7LyricColor && window.__p7LyricColor.sync) window.__p7LyricColor.sync();
-        } catch (e) { /* 老 WebView 忽略 */ }
-        // 箭头字形复位：回到矢量实时图标模式（按当前转向种类重画），不再是写死的字符
-        if (el.arw) {
-          arwCharMode = null;
-          var mvj = null;
-          try { mvj = JSON.parse(navLastRaw || '{}'); } catch (e) { mvj = null; }
-          el.arw.setAttribute('data-k', '');
-          // beta54：复位后按当前导航数据重排第一行（有随后路口就继续显示「随后」，不退回当前路口）
-          if (mvj && (mvj.guide || mvj.route)) apply(mvj); else paintArrow(kindOf(mvj));
-        }
-        tuneDirty = false;
-      }
-      function applyTune(h) {
-        if (!TUNE) { if (tuneDirty) clearTune(); return; }
-        tuneDirty = true;
-        var v;
-        // ---- 第一行：转向箭头 / 箭头距离 / 道路名称 ----
-        v = tn('row1', 'arwChar');
-        if (v !== undefined && el.arw) {
-          // beta52：空串 = 回到矢量实时图标模式；调试页选了具体字符才切字符模式
-          arwCharMode = (String(v) === '') ? null : String(v);
-          el.arw.setAttribute('data-k', '');
-          paintArrow('');
-        }
-        if (el.arw) {
-          if (tn('row1', 'arwSize') !== undefined) el.arw.style.fontSize = (h * tNum('row1', 'arwSize', 0.54)) + 'px';
-          if (tn('row1', 'arwWeight') !== undefined) el.arw.style.fontWeight = String(tNum('row1', 'arwWeight', 700));
-        }
-        if (el.segV && tn('row1', 'distSize') !== undefined) el.segV.style.fontSize = (h * tNum('row1', 'distSize', 0.54)) + 'px';
-        if (el.segU && tn('row1', 'unitSize') !== undefined) el.segU.style.fontSize = (h * tNum('row1', 'unitSize', 0.26)) + 'px';
-        if (el.road) {
-          if (tn('row1', 'roadSize') !== undefined) el.road.style.fontSize = (h * tNum('row1', 'roadSize', 0.34)) + 'px';
-          if (tn('row1', 'roadWeight') !== undefined) el.road.style.fontWeight = String(tNum('row1', 'roadWeight', 400));
-          if (tn('row1', 'row1LineH') !== undefined) el.road.style.lineHeight = String(tNum('row1', 'row1LineH', 1.05));
-        }
-        var gAD = tn('row1', 'gapArrowDist'), gDR = tn('row1', 'gapDistRoad'), gDU = tn('row1', 'gapDistUnit');
-        if (gAD !== undefined || gDR !== undefined) {
-          var topRow = el.arw ? el.arw.parentNode : null;
-          if (topRow && topRow.style) topRow.style.columnGap = '0px';
-          if (el.arw) el.arw.style.marginRight = (h * (gAD !== undefined ? tNum('row1', 'gapArrowDist', 0.095) : 0)) + 'px';
-          if (el.distRow) el.distRow.style.marginRight = (h * (gDR !== undefined ? tNum('row1', 'gapDistRoad', 0.095) : 0)) + 'px';
-        }
-        if (gDU !== undefined && el.distRow) el.distRow.style.columnGap = (h * tNum('row1', 'gapDistUnit', 0.016)) + 'px';
-        // ---- 第二行：剩余里程 / 到达时间 / 剩余续航（含续航图标）----
-        if (el.trip) {
-          if (tn('row2', 'tripSize') !== undefined) el.trip.style.fontSize = (h * tNum('row2', 'tripSize', 0.175)) + 'px';
-          if (tn('row2', 'row2Weight') !== undefined) el.trip.style.fontWeight = String(tNum('row2', 'row2Weight', 500));
-        }
-        if (el.eta) {
-          if (tn('row2', 'etaSize') !== undefined) el.eta.style.fontSize = (h * tNum('row2', 'etaSize', 0.175)) + 'px';
-          if (tn('row2', 'row2Weight') !== undefined) el.eta.style.fontWeight = String(tNum('row2', 'row2Weight', 500));
-        }
-        // beta49：到达剩余里程 #navEtaSoc 已迁到左上续航行——调试页 row2.socSize / iconSize 的默认口径
-        //         （0.175 × 卡片高度 h）在新位置等比例映射为 2.4vw（续航行绿色数值的原生字号），
-        //         默认参数下画面与 CSS 一致，调大调小依旧线性生效，也不会与续航行 vw 口径打架。
-        var vwU = (window.innerWidth || document.documentElement.clientWidth || 1280) / 100;
-        function socPx(coef) {
-          var c = Number(coef);
-          if (!isFinite(c)) c = 0.175;
-          return 2.4 * vwU * c / 0.175;
-        }
-        if (el.etaSoc) {
-          if (tn('row2', 'socSize') !== undefined) el.etaSoc.style.fontSize = socPx(tNum('row2', 'socSize', 0.175)).toFixed(2) + 'px';
-          if (tn('row2', 'socWeight') !== undefined) el.etaSoc.style.fontWeight = String(tNum('row2', 'socWeight', 700));
-        }
-        if (el.bottom && tn('row2', 'gapRow2') !== undefined) el.bottom.style.columnGap = (h * tNum('row2', 'gapRow2', 0.109)) + 'px';
-        var iShow = tn('row2', 'iconShow'), iChar = tn('row2', 'iconChar');
-        if (iShow !== undefined || iChar !== undefined || tn('row2', 'iconSize') !== undefined || tn('row2', 'iconGap') !== undefined) {
-          if (!el.socIcon && el.etaSoc && el.etaSoc.parentNode) {
-            var ic = document.createElement('span');
-            ic.id = 'navSocIcon';
-            ic.style.lineHeight = '1';
-            ic.style.flex = '0 0 auto';
-            el.etaSoc.parentNode.insertBefore(ic, el.etaSoc);
-            el.socIcon = ic;
-          }
-          if (el.socIcon) {
-            var show = (iShow === undefined) ? true : !!Number(iShow);
-            el.socIcon.style.display = show ? '' : 'none';
-            el.socIcon.textContent = (iChar !== undefined) ? String(iChar) : (el.socIcon.textContent || '↑');
-            el.socIcon.style.fontSize = socPx(tn('row2', 'iconSize') !== undefined ? tNum('row2', 'iconSize', 0.175) : 0.175).toFixed(2) + 'px';
-            el.socIcon.style.marginRight = socPx(tn('row2', 'iconGap') !== undefined ? tNum('row2', 'iconGap', 0.05) : 0.05).toFixed(2) + 'px';
-          }
-        }
-        // ---- beta50：左上续航行（电量百分比 / 剩余里程 / 单位 / 到达剩余里程 / 间距 / 偏移）----
-        // 口径：本组参数一律 vw（与续航行 CSS 同口径），不走卡片高度 ×h，避免与左侧车辆状态区字号打架。
-        // 颜色不在这里控制：续航行文字色统一由 window.__p7LyricColor（--lyric-color）下发，本组只管字号/字重/间距/偏移。
-        function vwPx(coef) {
-          var c = Number(coef);
-          if (!isFinite(c)) c = 0;
-          return (c * vwU).toFixed(2) + 'px';
-        }
-        // beta74：彻底移除「自定义歌词颜色」这套联动自定义——歌词配色现在只由样式表决定：
-        //   body（默认白字）/ body.sky-daylight（深灰字 + 浅白阴影）/ body.sky-twilight（白字 + 灰黑阴影）。
-        // 之前这里会把 range.lyricColor 写成 body 上的内联 --lyric-color，内联优先级高于场景类规则，
-        // 自定义值一旦残留就会把 daylight 的深灰覆盖成半透明灰，叠加白模糊后整行发虚。
-        // 因此每次应用自定义参数时都主动清掉内联变量，保证场景配色唯一生效。
-        try {
-          document.body.style.removeProperty('--lyric-color');
-          document.body.style.removeProperty('--lyric-color-dim');
-          if (window.__p7LyricColor && window.__p7LyricColor.sync) window.__p7LyricColor.sync();
-        } catch (e) { /* 老 WebView 忽略 */ }
-        if (el.rangeSub) {
-          if (tn('range', 'gapBar') !== undefined) el.rangeSub.style.rowGap = vwPx(tNum('range', 'gapBar', 0.5));
-          var offL = tn('range', 'rangeLeft'), offT = tn('range', 'rangeTop');
-          if (offL !== undefined || offT !== undefined) {
-            el.rangeSub.style.position = 'relative';
-            if (offL !== undefined) el.rangeSub.style.left = vwPx(tNum('range', 'rangeLeft', 0));
-            if (offT !== undefined) el.rangeSub.style.top = vwPx(tNum('range', 'rangeTop', 0));
-          }
-        }
-        if (el.rangeRow && tn('range', 'gapItems') !== undefined) el.rangeRow.style.columnGap = vwPx(tNum('range', 'gapItems', 0.7));
-        if (el.rangePct) {
-          if (tn('range', 'pctSize') !== undefined) el.rangePct.style.fontSize = vwPx(tNum('range', 'pctSize', 2.1));
-          if (tn('range', 'pctWeight') !== undefined) el.rangePct.style.fontWeight = String(tNum('range', 'pctWeight', 500));
-        }
-        if (el.rangeKmVal) {
-          if (tn('range', 'kmSize') !== undefined) el.rangeKmVal.style.fontSize = vwPx(tNum('range', 'kmSize', 2.1));
-          if (tn('range', 'kmWeight') !== undefined) el.rangeKmVal.style.fontWeight = String(tNum('range', 'kmWeight', 500));
-        }
-        if (el.rangeKmUnit && tn('range', 'unitSize') !== undefined) el.rangeKmUnit.style.fontSize = vwPx(tNum('range', 'unitSize', 1.35));
-        if (tn('range', 'arrSize') !== undefined) {
-          var arrPx = vwPx(tNum('range', 'arrSize', 1.9));
-          if (el.rangeArrLbl) el.rangeArrLbl.style.fontSize = arrPx;   // 「剩余」标签
-          if (el.etaSoc) el.etaSoc.style.fontSize = arrPx;              // 到达剩余里程数值（覆盖 row2.socSize 的映射结果）
-        }
-        // ---- 导航进度条 ----
-        if (el.bar) {
-          var barPx = null;
-          if (tn('bar', 'barH') !== undefined) {
-            barPx = Math.max(2, h * tNum('bar', 'barH', 0.045));
-            el.bar.style.height = Math.max(3, Math.round(barPx)) + 'px';
-            if (el.dot) {
-              var dpx = Math.max(4, Math.round(barPx * 1.9)) + 'px';
-              el.dot.style.width = dpx;
-              el.dot.style.height = dpx;
-            }
-          }
-          if (tn('bar', 'barRadiusPct') !== undefined) {
-            var hpx = (barPx !== null) ? barPx : (parseFloat(el.bar.style.height) || h * 0.045);
-            var rad = Math.max(0, hpx * tNum('bar', 'barRadiusPct', 50) / 100) + 'px';
-            el.bar.style.borderRadius = rad;
-            if (el.fill) el.fill.style.borderRadius = rad;
-          }
-          if (tn('bar', 'barTrack') !== undefined) el.bar.style.background = String(tn('bar', 'barTrack'));
-          if (tn('bar', 'barFill') !== undefined && el.fill) el.fill.style.background = String(tn('bar', 'barFill'));
-          if (tn('bar', 'barLeft') !== undefined || tn('bar', 'barWidthPct') !== undefined) {
-            var cR = el.card.getBoundingClientRect();
-            var padL = h * 0.22;
-            var contentW = Math.round(cR.width - padL * 2);
-            if (tn('bar', 'barLeft') !== undefined) {
-              el.bar.style.marginLeft = Math.round(h * tNum('bar', 'barLeft', 0.106)) + 'px';
-              el.bar.style.marginRight = '0px';
-            }
-            if (tn('bar', 'barWidthPct') !== undefined) {
-              var curL = parseFloat(el.bar.style.marginLeft) || 0;
-              var avail = contentW - curL;
-              el.bar.style.width = Math.max(8, Math.round(avail * tNum('bar', 'barWidthPct', 100) / 100)) + 'px';
-            }
-          }
-          if (tn('bar', 'barGapTop') !== undefined) el.bar.style.marginTop = (h * tNum('bar', 'barGapTop', 0)) + 'px';
-          if (tn('bar', 'barGapBottom') !== undefined) el.bar.style.marginBottom = (h * tNum('bar', 'barGapBottom', 0)) + 'px';
-        }
-      }
-      // 对外接口：调试页下发 / 查询 / 清空（只读查询 + 受控写入）
-      window.__navTune = {
-        set: function (o) { TUNE = o || null; layout(); return TUNE; },
-        get: function () { return TUNE; },
-        clear: function () { TUNE = null; layout(); return null; },
-        refresh: function () { layout(); }
-      };
+      function fmtKm(km) { return (Math.round(km * 10) / 10).toFixed(1) + '公里'; }
 
-      // ---------- 车道指引浮窗布局 ----------
-      // 水平：居中于相机中心点（屏宽/2 + 相机画面右移像素）；纵向：顶部与右上「设置」按钮顶部对齐；
-      // 高度：与设置按钮一致；宽度：实际格数 × 设置按钮宽度（逐格等分、整体居中、无空位）。
-      function layoutLane(vw, vh) {
-        if (!el.lane) return;
-        var br = null;
-        try { br = el.btn ? el.btn.getBoundingClientRect() : null; } catch (e) { br = null; }
-        var bh = (br && br.height > 8) ? br.height : vh * 0.07;
-        var bw = (br && br.width > 8) ? br.width : bh;
-        var n = (LANE_N > 0) ? LANE_N : 0;
-        if (!n) { el.lane.style.display = 'none'; return; }   // 无指引：整块隐藏，不留空位
-        el.lane.style.display = '';
-        var width = Math.round(bw * n);
-        var shift = Number(window.__P7_CAM_SHIFT_PX || 0);        // 相机投影右移像素
-        if (!isFinite(shift)) shift = 0;
-        var cx = vw * 0.5 + shift;
-        var left = Math.round(cx - width / 2);
-        if (left < 4) left = 4;
-        if (left + width > vw - 4) left = Math.max(4, vw - 4 - width);
-        var top = (br && br.top > 0) ? Math.round(br.top) : Math.round(vh * 0.05);
-        el.lane.style.left = left + 'px';
-        el.lane.style.top = top + 'px';
-        el.lane.style.width = width + 'px';
-        el.lane.style.height = Math.round(bh) + 'px';
-        el.lane.style.setProperty('--lfIc', Math.round(Math.min(bw, bh) * 0.72) + 'px');
-      }
-
-      // ---------- 剩余电量数据源：沿用页面既有快照 window.__adbSnapshot ----------
+      /* ----- 续航数据：沿用页面既有快照 window.__adbSnapshot ----- */
       function snap() { return window.__adbSnapshot || null; }
       function snapRangeKm(s) {
         if (!s) return null;
@@ -20650,146 +20302,63 @@
         }
         return null;
       }
-      function snapSoc(s) {
-        if (!s || s.soc === null || s.soc === undefined) return null;
-        var v = Number(s.soc);
-        return isFinite(v) ? v : null;
+      function snapSig() {
+        var s = snap();
+        if (!s) return '';
+        return String(snapRangeKm(s)) + '/' + String(s.soc) + '/' + String(s.rangeWltp) + '/' + String(s.rangeCur);
       }
-
-      // ---------- 到达剩余电量：续航(km) − 剩余里程(km)；不足则「无法到达」 ----------
-      function arrivalSoc(kmRemain) {
-        // beta44：原来剩余里程未知时返回空串，底部这行会整行「空掉」（看着像没显示）；
-        // 改为显式 '--' 占位，与其它未知态口径一致，用户能区分「未知」与「没渲染」。
-        if (kmRemain === null || kmRemain < 0) return { txt: '--', cls: 'na' };
-        var s = snap(), rk = snapRangeKm(s), soc = snapSoc(s);
-        if (rk === null && soc === null) return { txt: '--', cls: 'na' };      // 两个数据源都没有：占位，不编数
-        if (rk !== null) {
-          if (kmRemain > rk) return { txt: '无法到达', cls: 'warn' };
-          return { txt: '剩' + Math.round(rk - kmRemain) + 'km', cls: '' };   // 用汉字前缀替代 U+26A1（车机字体缺字时符号会显示为方块）
-        }
-        return { txt: '剩' + Math.round(soc) + '%', cls: '' };                 // 仅有 soc：降级显示当前电量
-      }
-
-      // ---------- 车道指引：beta41 改为独立浮窗 + 粗线 SVG 图标（正确路线高亮白色、其余灰色） ----------
-      // 导航 JSON 不含车道线数据，按当前转向动作（maneuver）给出推荐车道：左转/偏左→左，右转/偏右→右，其余直行。
-      // 图标改为参考图二（附件 1000108533.jpg）样式的实心造型：粗杆 + 三角箭头的平面纯色矢量，
-      // 高亮格纯白、其余格半透明白（与图二「白色主箭头 + 淡色副箭头」一致），背板样式不变。
-      var LANE_SVG = {
-        l: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 16 20 4v7h8c5.5 0 9 3.5 9 9v24H26V22c0-1.1-.9-2-2-2h-4v9z"/></svg>',
-        c: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 39 21h-9v24H18V21h-9z"/></svg>',
-        r: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M44 16 28 4v7h-8c-5.5 0-9 3.5-9 9v24h11V22c0-1.1.9-2 2-2h4v9z"/></svg>'
-      };
-      function laneSideOf(man) {
-        if (man === 1 || man === 3 || man === 5) return 'l';
-        if (man === 2 || man === 4 || man === 6) return 'r';
-        if (man === 0) return 'c';
-        return '';
-      }
-      // lanes：可选的指引数组（元素为 l/c/r），导航侧给了几格就渲染几格；
-      // 未给时按当前转向动作只渲染 1 格；完全没有指引 → 清空格子并隐藏浮窗（不显示空位）。
-      function renderLane(man, lanes) {
-        if (!el.lane) return;
-        var list = [];
-        if (Object.prototype.toString.call(lanes) === '[object Array]') {
-          for (var i = 0; i < lanes.length; i++) {
-            var v = String(lanes[i] === null || lanes[i] === undefined ? '' : lanes[i]).toLowerCase();
-            if (v === 'l' || v === 'c' || v === 'r') list.push(v);
-          }
-        }
-        var cur = laneSideOf(man);
-        if (!list.length && cur) list = [cur];
-        LANE_N = list.length;
-        if (!LANE_N) {
-          el.lane.innerHTML = '';
-          el.lane.style.display = 'none';
-          return;
-        }
-        el.lane.style.display = '';
-        var html = '';
-        for (var k = 0; k < list.length; k++) {
-          var on = (cur === '') ? (k === 0) : (list[k] === cur);
-          html += '<span class="laneCell' + (on ? ' on' : '') + '">' + (LANE_SVG[list[k]] || LANE_SVG.c) + '</span>';
-        }
-        el.lane.innerHTML = html;
-        layoutLane(window.innerWidth || 1280, window.innerHeight || 720);
-      }
-
-      function fmtDur(min) {
-        if (!(min >= 0)) return '--';
-        min = Math.round(min);
-        if (min < 60) return Math.max(1, min) + '分';
-        var h = Math.floor(min / 60), m = min % 60;
-        return h + '时' + (m > 0 ? m + '分' : '');
-      }
-
-      // ---------- beta49：左上续航行最右侧「剩余 XX km」（到达剩余里程）的显隐 ----------
-      // 只在「导航开启 且 到达剩余里程可用」时显示；隐藏时连同分隔点与「剩余」文字一起收起，
-      // 用 data-off=1 → display:none !important，DOM 里不留占位宽度，续航行不会出现空隙。
-      function setArrSoc(on, txt, cls) {
-        if (!el.etaSoc) el.etaSoc = document.getElementById('navEtaSoc');
-        if (!el.etaSoc) return;
-        if (txt !== undefined) el.etaSoc.textContent = txt;
-        if (cls !== undefined) el.etaSoc.className = cls || '';
-        if (on) el.etaSoc.removeAttribute('data-off'); else el.etaSoc.setAttribute('data-off', '1');
-        var sSep = document.getElementById('rangeArrSep'), sLbl = document.getElementById('rangeArrLbl');
-        if (sSep) sSep.style.display = on ? '' : 'none';
-        if (sLbl) sLbl.style.display = on ? '' : 'none';
-      }
+      function setVal(node, text) { if (node && node.textContent !== text) node.textContent = text; }
 
       function apply(j) {
-        if (!el.card) cache();
+        if (!el.card || !el.clock) cache();
         if (!el.card) return;
         var show = !!(j && (j.guide || j.route));
-        if (document.body) document.body.classList.toggle('nav-card-on', show);
-        if (!show) { navStartDist = -1; setArrSoc(false); layout(); return; }
+        if (document.body) {
+          document.body.classList.toggle('nav-card-on', show);
+          document.body.classList.remove('nav-guide-on');
+        }
+        if (!show) { navStartDist = -1; layout(); return; }
 
-        // 上行（beta54）：整行显示「随后」下一个路口 —— 矢量图标 + 距离 + 转向名（与中央浮窗右块同源）；
-        // 没有下一步数据时回退显示当前路口「图标 + 距离 + 路名」，「随后」标签同步收起。
+        /* 主行：下一个路口方向图标 + 距离 + 路名 */
         if (j.guide) {
-          var nk = j.nextTurn ? String(j.nextTurn) : '';
-          var tk = kindOf(j);
-          var dm, nameTxt;
-          if (nk) { paintArrow(nk); dm = Number(j.nextDist); nameTxt = j.nextTurnName || ''; }
-          else { paintArrow(tk); dm = Number(j.segment); nameTxt = j.road || ''; }
-          setThenLbl(!!nk);
-          var gd = guideDistText(dm);
-          el.segV.textContent = gd[0];
-          el.segU.textContent = gd[1];
-          el.road.textContent = nameTxt;
-          renderLane(Number(j.maneuver), j.lanes);
+          paintArrow(kindOf(j));
+          var gd = guideDistText(Number(j.segment));
+          setVal(el.segV, gd[0]);
+          setVal(el.segU, gd[1]);
+          var nm = j.road ? String(j.road) : '';
+          setVal(el.road, nm || '--');
         } else {
-          paintArrow('STRAIGHT'); setThenLbl(false); el.segV.textContent = '--'; el.segU.textContent = '';
-          el.road.textContent = '';
-          renderLane(-1);
+          paintArrow('');
+          setVal(el.segV, '--'); setVal(el.segU, '');
+          setVal(el.road, '');
         }
 
-        // 下行：总剩余里程与时间 | 到达时刻 + 到达剩余电量
-        var kmRemain = null, pct = 0;
+        /* 底部小字：用时 · 剩余里程 · 到达剩余预估里程 */
+        var distM = -1, sec = -1, kmRemain = null, pct = 0;
         if (j.route) {
-          var distM = Number(j.dist), sec = Number(j.time);
-          kmRemain = distM >= 0 ? distM / 1000 : null;
-          var kmTxt = (kmRemain !== null) ? kmRemain.toFixed(1) + '公里' : '--公里';
-          var secTxt = (sec >= 0) ? fmtDur(sec / 60) : '--';
-          el.trip.textContent = kmTxt + ' ' + secTxt;
-          el.arrive.textContent = j.arrive ? (j.arrive + '到') : '';
+          distM = Number(j.dist); sec = Number(j.time);
+          if (distM >= 0) kmRemain = distM / 1000;
           if (distM > 0) {
-            if (navStartDist < 0 || distM > navStartDist) navStartDist = distM;   // 新导航/重新规划：重置基准
+            if (navStartDist < 0 || distM > navStartDist) navStartDist = distM;   // 新导航/重新规划：重置进度基准
             pct = Math.max(0, Math.min(100, (navStartDist - distM) / navStartDist * 100));
           }
-        } else {
-          el.trip.textContent = '--'; el.arrive.textContent = '';
         }
-        // beta49：到达剩余里程（原第二行最右）已上移到左上续航行最右侧。
-        // 仅当「导航开启 且 到达剩余里程可用」时显示：soc.cls 为 ''/warn 才算有里程口径数据；
-        // 'na'（数据源缺失）或只有 soc 的降级百分比都不显示，避免把「到达剩余电量」当成里程展示。
-        var soc = arrivalSoc(kmRemain);
-        var rkOk = (snapRangeKm(snap()) !== null) && (soc.cls === '' || soc.cls === 'warn');
-        setArrSoc(rkOk, soc.txt, soc.cls);
+        setVal(el.timeVal, (j.route && sec >= 0) ? fmtDur(sec) : '--');
+        setVal(el.distVal, (kmRemain !== null) ? fmtKm(kmRemain) : '--');
 
-        // 路程进度条（绿线 = 已行驶占比，蓝点 = 当前位置）
+        var rk = snapRangeKm(snap());
+        var rangeTxt = '--', warn = false;
+        if (rk !== null && kmRemain !== null) {
+          var leftKm = rk - kmRemain;
+          if (leftKm < 0) { rangeTxt = '续航不足'; warn = true; }
+          else rangeTxt = Math.round(leftKm) + '公里';
+        } else if (rk !== null && kmRemain === null) {
+          rangeTxt = Math.round(rk) + '公里';
+        }
+        setVal(el.arrRangeVal, rangeTxt);
+        if (el.rangeItem) el.rangeItem.classList.toggle('warn', warn);
+
         if (el.fill) el.fill.style.width = pct.toFixed(1) + '%';
-        if (el.dot) el.dot.style.left = pct.toFixed(1) + '%';
-
         layout();
       }
 
@@ -20797,30 +20366,37 @@
         if (!HAS_NAV) return;
         var raw = '';
         try { raw = bridge.getNav() || ''; } catch (e) { return; }
-        if (raw === navLastRaw) return;                    // 字符串没变 → 不解析、不重绘
-        navLastRaw = raw;
+        var sig = snapSig();
+        if (raw === navLastRaw && sig === navLastSnap) return;   // 导航数据与续航都没变 → 跳过
+        navLastRaw = raw; navLastSnap = sig;
         var j = null;
-        try { j = JSON.parse(raw); } catch (e) { return; } // 解析失败保持上一帧
+        try { j = JSON.parse(raw); } catch (e) { return; }
         apply(j);
       }
+
+      /* 调试接口（window.__navTune 保留给旧调试页，不再覆盖新版卡片参数；__navCard 供自动化验收） */
+      window.__navTune = {
+        set: function (o) { return null; },
+        get: function () { return null; },
+        clear: function () { return null; },
+        refresh: function () { layout(); return null; }
+      };
+      window.__navCard = {
+        refresh: pollNav, layout: layout, demo: apply, hasNative: HAS_NAV,
+        state: function () { return navLastRaw; }
+      };
 
       cache();
       layout();
       setInterval(pollNav, 300);
-      setTimeout(pollNav, 600);
+      setTimeout(pollNav, 300);
       setInterval(function () {
         if (document.body && document.body.classList.contains('nav-card-on')) layout();
-      }, 600);
+      }, 700);
       window.addEventListener('resize', layout);
-      // 调试/演示入口：window.__navCard.demo({guide:true,route:true,maneuver:2,segment:1900,road:'布龙路',dist:52400,time:3780,arrive:'7:26'})
-      window.__navCard = {
-        refresh: pollNav, layout: layout, demo: apply,
-        hasNative: HAS_NAV,
-        state: function () { return navLastRaw; }
-      };
     })();
-
   </script>
+
   <!-- beta46：小窗元素自定义调试页逻辑（独立脚本块，与主逻辑解耦） -->
   <script>
     /* ===== v2.2.25-beta46：小窗元素自定义调试页（交互范式与光照/倒影调试面板一致；
