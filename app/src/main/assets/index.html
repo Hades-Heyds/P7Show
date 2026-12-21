@@ -14342,7 +14342,9 @@
         var safeVw = sbCss / (iw / 100); // 视口宽换算（CSS px → vw），分屏下同样按当前视口计算
         // beta14：抽屉内边距与关闭按钮位置改用 --u 基准的物理 px（与抽屉内字号/间距口径一致，三分屏/全屏不再偏移）
         var drawer = document.getElementById('drawer');
-        if (drawer) drawer.style.paddingTop = (vwPx(4) + sbCss) + 'px';
+        // beta36 r11：抽屉顶部留白收紧——只需给顶栏（状态栏）腾出空间 + 小间距，原 vwPx(4)+sbCss（3 分屏 188.5 CSS px）空隙过大；
+        // 改为 sbCss + vwPx(0.75)（3 分屏 121.1 CSS px，品牌行在状态栏下方约 14 物理 px，标题行与关闭按钮自然对齐）
+        if (drawer) drawer.style.paddingTop = (sbCss + vwPx(0.75)) + 'px';
         var drawerClose = document.getElementById('drawerCloseBtn');
         if (drawerClose) drawerClose.style.top = (vwPx(2.4) + sbCss) + 'px';
       }

@@ -108,7 +108,8 @@ android {
         // v2.3.0beta36 r8: 三分屏窗宽仅 275px（卡片占满分屏窗不能加宽，否则超出 WebView 被裁切），底部三项字号 r7 被 fitNavMeta 压到 13.5px；改为两级自适应：放不下先切 metaCompact 紧凑排版（隐藏 3 个装饰图标、内边距 0.125h→0.09h、间距收窄、「到达」标签 0.8em），仍溢出再按 scrollWidth 微缩，实测三分屏字号 13.53→18.6px 且单行不溢出；versionCode 410
         // v2.3.0beta36 r9: 三分屏歌词右侧对齐屏幕右缘并适当放大——快捷按钮列可收起隐藏，不再以 quickEntryRow.left 作为右界；fitLyric3Split 可用区间改为 [navCard.right+gap, iw-0.4%]（约 288..914 CSS）；drawLyricSprite3D 每帧按 ctx.measureText 记录最长行文字宽度占比 lyric3DTextFrac，三分屏按真实文字宽度缩放到可用宽的 96%（上限七分屏基准尺寸）并让文字右缘贴屏幕右缘（画布透明留白可越界被裁），歌词比 r8 明显放大且右侧贴边；无歌词时回退画布右对齐；固定 2D 歌词三分屏同步右对齐屏幕右缘、字号 2.0%→2.3%；versionCode 412
         // v2.3.0beta36 r10: ①电量条空槽底色——基础规则 #rangeBar 的 background 在 WebView CSSOM 中未生效（计算值 transparent），新增高优先级 body #rangeBar { background-color: rgba(255,255,255,0.22) }（daylight 仍为 rgba(0,0,0,0.12)）显示已消耗之外的底槽；②三分屏电量条与导航卡片居中对齐——applyStatusBarSafeArea 记录默认宽 window.__p7RangeBarBaseW，新增 alignRangeBar()：卡片显示时电量条宽 = min(默认宽280, 卡片宽-2×5%内边距)，平移 #rangeModule 使电量条中心=卡片中心（卡片 350 时宽 280、左 35、中心 175；卡片 275 时宽 247、左 14、中心 137.5），卡片隐藏/非三分屏恢复默认；layout() 与 applyStatusBarSafeArea 均触发；versionCode 413
-        versionCode 413
+        // v2.3.0beta36 r11: 抽屉页面内容上移——applyStatusBarSafeArea 中 #drawer 的 paddingTop 由 vwPx(4)+sbCss（三分屏 83.0+105.6=188.5 CSS px，品牌行距状态栏约 75 物理 px）收紧为 sbCss+vwPx(0.75)（121.1 CSS px，品牌行在状态栏下方约 14 物理 px），仅保留顶栏（状态栏）所需空隙 + 小间距；关闭按钮 top=sbCss+vwPx(2.4) 不变，收紧后恰好与上移后的标题行对齐；设置/自定义/仪表链路/车辆状态等所有抽屉页共用 drawerBrand/drawerTitle/drawerScroll，统一上移；versionCode 414
+        versionCode 414
         versionName "2.3.0beta36"
     }
 
