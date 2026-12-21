@@ -3229,104 +3229,45 @@
         <div class="drawerPageTitle">仪表链路</div>
       </div>
       <div id="linkPageBody">
-        <!-- beta25：仪表链路拆分为「SR 链路」「地图链路」两个独立模块，各自聚合进程开关 + 部署/移除 -->
+        <!-- beta35：仪表链路两模块精简为「部署 / 移除 / 拉起 / 自检+日志」；连接与取数参数预写在 App 内，页面不再暴露 -->
         <div class="drawerGroup linkMod" id="srLinkMod">
           <div class="drawerGroupTitle"><span class="linkModTag sr">SR</span>SR 链路</div>
+          <!-- 拉起/停止开关（30510 s1/t1；运行态以仪表回读为准） -->
           <button id="meterSrBtn" class="skyBtn linkModSwitch" type="button" aria-pressed="false">仪表 SR：未知</button>
           <div id="deployPage" class="linkModDeploy">
-
       <style>
-        /* beta71：链路部署页只保留 SR 部署 / SR 链路移除 / 链路自检 + 状态与日志窗口 */
-        /* v2.2.31-sr-port：SR 部署参数面板（链路部署页新增控件；沿用页面既有观影风格） */
-        #srCfgCard .srRow { display:flex; align-items:center; justify-content:space-between; margin:0 0 calc(var(--u) * 0.62) 0; font-size:calc(var(--u) * 1.05); }
-        #srCfgCard .srRow > span:first-child { opacity:0.82; }
-        #srCfgCard input[type=text], #srCfgCard input[type=number], #srCfgCard select {
-          box-sizing:border-box; width:52%; padding:calc(var(--u) * 0.42) calc(var(--u) * 0.5); border-radius:calc(var(--u) * 0.45);
-          border:1px solid rgba(255,255,255,0.25); background:rgba(0,0,0,0.28); color:#fff; font-size:calc(var(--u) * 1.05);
-        }
-        #srCfgCard input[readonly] { opacity:0.75; }
-        #srCfgCard input[type=checkbox] { width:calc(var(--u) * 1.6); height:calc(var(--u) * 1.6); }
-        #srCfgCard .srBtnRow { display:flex; gap:calc(var(--u) * 1); margin:calc(var(--u) * 0.9) 0 0 0; }
-        #srCfgCard .srBtnRow > button {
-          flex:1 1 0; box-sizing:border-box; padding:calc(var(--u) * 0.9) calc(var(--u) * 0.4); border-radius:calc(var(--u) * 0.7);
-          border:none; font-weight:700; font-size:calc(var(--u) * 1.05);
-        }
-        #srLinkState, #mmLinkState { font-size:calc(var(--u) * 0.95); opacity:0.85; }
-        #deployPurgeBtn, #deployPurgeScanBtn,
-        #deployPurgeText, #deployRescueBtn, #rescuePanel { display: none !important; }
+        /* beta35：部署页精简——旧配置面板/清场/急救入口全部移除，只留主操作 + 自检 + 状态/日志 */
+        #srCfgCard, #srLinkState, #mmLinkState, #deployPurgeRow, #deployPurgeText,
+        #deployRescueBtn, #rescuePanel { display: none !important; }
       </style>
-      <!-- v2.2.31-sr-port：SR 部署参数（SRViewer v1.10.115 链路部署页 12 个控件落位） -->
-      <div id="srCfgCard">
-        <div class="srCfgTitle">SR 部署参数（v1.10.115）</div>
-        <div class="srRow"><span>仪表地址</span><span id="srCfgIp" style="font-weight:700;">--</span></div>
-        <div class="srRow"><span>仪表主机</span><input id="srCfgHost" type="text" value="172.20.1.40" placeholder="172.20.1.40"></div>
-        <div class="srRow"><span>FTP 端口</span><input id="srCfgFtpPort" type="number" value="2221" placeholder="2221"></div>
-        <div class="srRow"><span>FTP 账号</span><input id="srCfgUser" type="text" value="p7assist@xpeng" placeholder="p7assist@xpeng"></div>
-        <div class="srRow"><span>FTP 密码</span><input id="srCfgPass" type="text" value="p7@local" placeholder="p7@local" title="默认 p7@local；留空表示不修改已保存的密码"></div>
-        <div class="srRow"><span>传输模式</span><select id="srCfgPasv"><option value="1">PASV 优先</option><option value="0">强制 PORT</option></select></div>
-        <div class="srRow"><span>取数帧端口</span><input id="srCfgRecvPort" type="number" value="7000" placeholder="7000"></div>
-        <div class="srRow"><span>当前生效模式</span><span id="srModeText" style="font-weight:700;">--</span></div>
-        <div class="srRow"><span>取数模式</span><select id="srCfgMode"><option value="auto">auto（仪表自行判定）</option><option value="fwd">强制 fwd（srfwd 取数）</option><option value="mon">强制 mon（srmon 监视）</option><option value="stream">强制 stream（透传）</option></select></div>
-        <div class="srRow"><span>srmon 开关（srmon.on）</span><input id="srCfgSrmonOn" type="checkbox"></div>
-        <div class="srRow"><span>开机拉起（App 侧）</span><input id="srCfgAutoStart" type="checkbox"></div>
-        <div class="srBtnRow">
-          <button id="srCfgSaveBtn" class="srCfgBtn" type="button">保存连接配置</button>
-          <button id="srStartNowBtn" class="srCfgBtn" type="button">立即拉起取数</button>
-          <button id="srProbeBtn" class="srCfgBtn" type="button">测试 30510 通道</button>
-          <button id="srStatusBtn" class="srCfgBtn" type="button">检测 SR 状态</button>
-        </div>
-        <div class="srCfgSub">
-          <div class="srCfgSubTitle">仪表链路开关（地图 / SR 各自独立）</div>
-          <div class="srRow"><span>SR 链路 <span id="srLinkState">--</span></span><input id="srLinkSw" type="checkbox"></div>
-          <!-- v2.3.0beta10：小地图功能已停用（beta71），部署页不再暴露「地图链路」开关，避免误触发已下线的地图链路 -->
-          <div class="srRow" id="mmLinkRow" style="display:none !important;"><span>地图链路 <span id="mmLinkState">--</span></span><input id="mmLinkSw" type="checkbox"></div>
-        </div>
-      </div>
       <button id="deploySrBtn" class="skyBtn drawerPrimaryBtn" type="button">SR 部署（12 件全量）</button>
-        <!-- beta59：仪表侧历史残留进程清理（现役链路是 mgrab，旧 mmhttp* 全部属残留） -->
-      <div id="deployPurgeRow">
-        <button id="deployPurgeBtn" type="button" class="warn">清理历史版本</button>
-      </div>
-        <pre id="deployPurgeText">现役链路是 mgrab（/data/local/tmp/mgrab.sh + HTTP 18080）。仪表里若还挂着历史链路脚本进程（旧版取帧脚本 / 旧开机脚本），会和 mgrab 抢写 cur.jpg 导致画面打架。运行进程的检测已并入上方「链路自检」，这里只做清理：先停 mgrab、再停全部历史进程。</pre>
+      <button id="srStartNowBtn" class="skyBtn drawerPrimaryBtn" type="button">立即拉起取数</button>
       <button id="deploySrRestoreBtn" class="skyBtn drawerDangerBtn" type="button">SR 链路移除（还原）</button>
-      <button id="deploySelfCheckBtn" class="skyBtn drawerGhostBtn" type="button">链路自检</button>
-      <button id="drawerLogViewBtn" class="skyBtn drawerGhostBtn" type="button" onclick="window.__showLogPanel && window.__showLogPanel()">查看日志</button>
-      <!-- v2.2.7 热修：FTP 急救（仪表黑屏 / 30510 堵死时的纯 FTP 应急通道，不依赖任何 exec 通道） -->
-      <button id="deployRescueBtn" class="skyBtn" type="button">FTP 急救（黑屏修复）</button>
-      <div id="rescuePanel">
-        <div id="rescueHint">仅走仪表 FTP 2221，<b>不依赖 30510</b>。30510 被堵死、仪表黑屏时这是唯一可用通道。<br>
-          原理：把自启脚本<b>覆盖为空壳 exit 0</b>。FTP 只能读和覆盖、不能删除也不能改权限，覆盖同路径会保留 inode 与权限，自启行照旧指向它，一执行就退出——链路被废，但开机链完好。<br>
-          每个文件先留档再覆盖，可随时回滚。开机脚本 p7boot.sh / rc.local 永不写入。</div>
-        <div id="rescueBtnRow">
-          <button id="rescuePingBtn" type="button">连通测试</button>
-          <button id="rescueDiagBtn" type="button">诊断（只读）</button>
-          <button id="rescueArchBtn" type="button">还原点</button>
-          <button id="rescueDisarmBtn" type="button" class="danger">停用 v2.2.7 自愈</button>
-          <button id="rescueDisarmAllBtn" type="button" class="danger">停用全部链路</button>
-          <button id="rescueRollbackBtn" type="button" class="danger">回滚</button>
-        </div>
-        <pre id="rescueLog">先点「诊断」看仪表当前状态（只读，不写任何文件）。</pre>
-      </div>
-      <div id="deployStatusText">就绪</div>
-      <!-- v2.2.25-linkpage-r2：部署日志内嵌展示区（读取逻辑复用 srDeployLogRead → window.__srDeployLogRead） -->
-      <div id="deployLogWrap">
-        <div id="deployLogHead">
-          <span>部署日志</span>
-          <span><button id="deployLogRefreshBtn" type="button">刷新</button><button id="deployLogCopyBtn" type="button">复制</button></span>
-        </div>
-        <pre id="deployLogBody"></pre>
-      </div>
     </div>
-          </div>
         </div>
         <div class="drawerGroup linkMod" id="mmLinkMod">
           <div class="drawerGroupTitle"><span class="linkModTag mm">地图</span>地图链路</div>
           <button id="meterMmBtn" class="skyBtn linkModSwitch" type="button" aria-pressed="false">仪表地图：未知</button>
-          <div class="linkModHint">先「地图部署」把抓帧脚本投到仪表，再点上方「仪表地图」下发拉起抓帧命令。</div>
+          <div class="linkModHint">点「地图部署」投送取帧脚本并拉起（读取仪表 ECluster 环形缓冲，HTTP 18080 供帧）；上方按钮可单独拉起/停止。</div>
           <button id="deployMapBtn" class="skyBtn drawerPrimaryBtn" type="button">地图部署</button>
           <button id="deployMapRestoreBtn" class="skyBtn drawerDangerBtn" type="button">地图链路移除</button>
         </div>
+        <div class="drawerGroup linkMod" id="linkDetectMod">
+          <div class="drawerGroupTitle">检测与日志</div>
+          <button id="deploySelfCheckBtn" class="skyBtn drawerGhostBtn" type="button">链路自检</button>
+          <button id="drawerLogViewBtn" class="skyBtn drawerGhostBtn" type="button" onclick="window.__showLogPanel && window.__showLogPanel()">查看日志</button>
+          <div id="deployStatusText">就绪</div>
+          <!-- v2.2.25-linkpage-r2：部署日志内嵌展示区（读取逻辑复用 srDeployLogRead → window.__srDeployLogRead） -->
+          <div id="deployLogWrap">
+            <div id="deployLogHead">
+              <span>部署日志</span>
+              <span><button id="deployLogRefreshBtn" type="button">刷新</button><button id="deployLogCopyBtn" type="button">复制</button></span>
+            </div>
+            <pre id="deployLogBody"></pre>
+          </div>
+        </div>
       </div>
+    </div>
     <!-- ===== beta14：车辆数据连接子页（ADB 配置） ===== -->
     <div id="adbPage" class="p7ui">
       <div class="drawerPageHead">
@@ -8933,6 +8874,9 @@
           /* v2.3.0beta10：每次进入都重读 SR 配置并刷新链路真实状态，避免停留旧值 */
           try { if (typeof srCfgLoad === 'function') srCfgLoad(); } catch (eC1) { }
           try { if (window.AndroidLinkToggle && typeof window.AndroidLinkToggle.query === 'function') window.AndroidLinkToggle.query('srcfg'); } catch (eC2) { }
+          // beta35 r8：地图部署状态/原生探针从「页面加载即发」改为「打开链路页才发」，避免启动期向 30510 灌 4~6 条慢命令
+          try { if (typeof window.__mmDeployRefresh === 'function') window.__mmDeployRefresh(); } catch (eC3) { }
+          try { if (typeof window.__srChejiRefresh === 'function') window.__srChejiRefresh(); } catch (eC4) { }
           pullNative();
           refreshLog(true);
         }
@@ -9379,13 +9323,10 @@
         bind('deployMapRestoreBtn', '地图链路移除', 'AndroidMinimapBridge', 'restore', false);
 
         /* ==================================================================================
-         * v2.2.31-sr-port：SR 部署参数面板（v1.10.115 链路部署页 12 控件）+ 两链路独立开关
-         *   - 参数写 SrChejiDeployer 的 prefs（sr_cfg_*），部署时注入 SrDeployer115 的 FTP 通道；
-         *   - srmon.on 默认不写（R3），本面板勾选后部署才写；
-         *   - 「开机拉起」是 App 侧开关（R4）：只由 App 自己启动时补发 `sh /data/sr/srboot.sh &`，
-         *     绝不写 rc.local / p7boot.sh，也不调用 srbootinstall.sh（该件已从 sr_probe 剔除）；
-         *   - 地图链路与 SR 链路两个开关各自独立（R2）：分别走 AndroidLinkToggle.open/close 的
-         *     'mm' 与 'sr'，状态也分别显示，互不牵连。
+         * v2.3.0beta35：部署页精简——配置预写在 App 内（172.20.1.40 / 2221 / p7assist@xpeng /
+         * p7@local / 7000 / PASV / auto / srmon off），页面只保留 部署 / 移除 / 拉起 / 自检+日志。
+         *   仪表 SR 拉起/停止：上方 #meterSrBtn（AndroidLinkToggle.open/close 'sr'）
+         *   立即拉起取数：本块 #srStartNowBtn（AndroidSrChejiBridge.srStartNow）
          * ================================================================================== */
         function srCb() {
           try { if (window[SR_BRIDGE]) return window[SR_BRIDGE]; } catch (e) { }
@@ -9395,68 +9336,14 @@
         function srSay(t) {
           var e = srId('deployStatusText');
           if (e) e.textContent = t;
-          try { UNI.push('[SR-CFG] ' + t); } catch (e2) { }
+          try { UNI.push('[SR] ' + t); } catch (e2) { }
         }
-        function srSetVal(id, v) {
-          var e = srId(id);
-          if (e && v !== undefined && v !== null && v !== '') e.value = v;
-        }
-        function srSetChk(id, v) { var e = srId(id); if (e) e.checked = !!v; }
-        function srChk(id) { var e = srId(id); return !!(e && e.checked); }
-        function srVal(id) { var e = srId(id); return e ? String(e.value == null ? '' : e.value) : ''; }
-
-        /* 读当前配置（Java 侧 prefs 快照）填充控件 */
-        function srCfgLoad() {
-          var b = srCb();
-          if (!b) return;
-          try {
-            var raw = (typeof b.srCfg === 'function') ? b.srCfg() : '';
-            var c = raw ? JSON.parse(raw) : null;
-            if (!c) return;
-            var ip = srId('srCfgIp');
-            if (ip) ip.textContent = c.host || '--';
-            srSetVal('srCfgHost', c.host);
-            srSetVal('srCfgFtpPort', c.ftpPort);
-            srSetVal('srCfgUser', c.user);
-            srSetVal('srCfgPass', c.pass);
-            var pasv = srId('srCfgPasv');
-            if (pasv) pasv.value = (c.pasv === false) ? '0' : '1';
-            srSetVal('srCfgRecvPort', c.recvPort);
-            var md = srId('srCfgMode');
-            if (md && c.mode) md.value = c.mode;
-            srSetChk('srCfgSrmonOn', !!c.srmon);
-            var mt = srId('srModeText');
-            if (mt) mt.textContent = (c.mode || 'auto') + (c.srmon ? ' / srmon.on 已写' : ' / 不写 srmon.on');
-            if (typeof b.srAutoStartOn === 'function') srSetChk('srCfgAutoStart', !!b.srAutoStartOn());
-            /* v2.3.0beta10：链路开关不再用「上次保存的期望态」占位 —— 以 AndroidLinkToggle.query 的实时态为准，
-             * 避免打开页面瞬间出现「未运行却显示已勾选」的假开状态 */
-          } catch (e) { srSay('读取 SR 配置失败：' + e); }
-        }
-
-        /* 保存连接配置 + 帧端口 + 取数模式 + srmon 开关 + App 开机拉起开关 */
-        function srCfgSave() {
-          var b = srCb();
-          if (!b) { srSay('原生桥未就绪（AndroidSrChejiBridge）'); return; }
-          var msg = [];
-          try {
-            if (typeof b.srSetConn === 'function') {
-              var r1 = b.srSetConn(srVal('srCfgHost'), srVal('srCfgFtpPort'), srVal('srCfgUser'),
-                srVal('srCfgPass'), srVal('srCfgPasv') === '0' ? '0' : '1');
-              var ok1 = false;
-              try { ok1 = !!(r1 && JSON.parse(r1).host); } catch (e0) { ok1 = false; }
-              msg.push(ok1 ? '连接已保存' : '连接保存异常');
-            }
-            if (typeof b.srSetRecvPort === 'function') b.srSetRecvPort(srVal('srCfgRecvPort'));
-            if (typeof b.srSetMode === 'function') b.srSetMode(srVal('srCfgMode'));
-            if (typeof b.srSetSrmon === 'function') b.srSetSrmon(srChk('srCfgSrmonOn') ? '1' : '0');
-            if (typeof b.srSetAutoStart === 'function') b.srSetAutoStart(srChk('srCfgAutoStart') ? '1' : '0');
-          } catch (e) { msg.push('异常：' + e); }
-          srCfgLoad();
-          srSay(msg.join(' / ') || 'SR 配置已保存');
-        }
+        function srCfgLoad() { /* 配置已预写，页面不再暴露可编辑配置项 */ }
+        window.__srCfgLinkPaint = function () { /* 两枚状态开关由 ltPaintMeter 统一绘制 */ };
+        window.__srCfgLinkSync = function () { };
 
         /* 立即拉起：经 30510 执行 sh /data/sr/srboot.sh [mode] &（不依赖仪表自启）
-         * v2.3.0beta10：原生侧改为后台探测+下发（避免 JS 桥线程阻塞），立即返回 accepted；结果稍后点「检测 SR 状态」复核 */
+         * 原生侧后台探测+下发，立即返回 accepted；结果稍后点「链路自检」复核 */
         function srStartNow() {
           var b = srCb();
           if (!b || typeof b.srStartNow !== 'function') { srSay('原生桥未就绪，无法拉起'); return; }
@@ -9468,122 +9355,10 @@
           } catch (e) { srSay('拉起异常：' + e); }
         }
 
-        /* 30510 通道探活：只读测试，不下发任何改动仪表状态的命令 */
-        function srMeterProbe() {
-          var b = srCb();
-          if (!b || typeof b.meterProbe !== 'function') { srSay('原生桥未就绪，无法测试 30510'); return; }
-          srSay('正在测试 30510 通道…');
-          try {
-            var r = JSON.parse(b.meterProbe() || '{}');
-            srSay(r.ok ? ('30510 通道正常：' + (r.host || '') + ':' + (r.port || 30510))
-              : ('30510 测试失败：' + (r.msg || '未知原因')));
-          } catch (e) { srSay('30510 测试异常：' + e); }
-        }
-
-        /* 检测 SR 状态：只读读取部署态 / 运行态 / 端口与文件数，不改仪表任何东西 */
-        function srStatus() {
-          var b = srCb();
-          if (!b || typeof b.status !== 'function') { srSay('原生桥未就绪，无法检测 SR 状态'); return; }
-          srSay('正在检测 SR 状态…');
-          try {
-            var s = JSON.parse(b.status() || '{}');
-            var mt = srId('srModeText');
-            if (mt) mt.textContent = (s.running ? '任务执行中' : '任务空闲') + ' / 已部署文件 ' + (s.files || 0) + ' 件';
-            srSay('SR 状态：已部署=' + (s.deployed ? '是' : '否')
-              + ' 任务=' + (s.running ? '执行中' : '空闲')
-              + ' 主机=' + (s.host || '--')
-              + ' 帧端口=' + (s.recv_port || '--')
-              + ' 文件=' + (s.files || 0) + '件'
-              + ' 校验=' + (s.deployed_msg || '--'));
-          } catch (e) { srSay('检测 SR 状态异常：' + e); }
-        }
-
-        /* 单链路开/关：只动被点的那条链路 */
-        var SR_LINK_BUSY = { sr: false, mm: false };
-        window.__srCfgLinkBusy = window.__srCfgLinkBusy || { sr: false, mm: false };
-
-        /* 两链路状态绘制：只反映各自链路，互不牵连（R2）。
-         * v2.3.0beta10：正在下发 open/close 的一侧不回写 checkbox —— 旧实现 1.5s 后无条件 query，
-         * 此时 open 仍在等仪表进程就绪（最长 30s），查询拿到的是旧状态「未运行」，
-         * 会把用户刚勾上的开关弹回去，随后 open 成功也不再回填，出现「已拉起但开关显示关」。 */
-        function srLinkPaint(srOk, mmOk, srPid, mmPid) {
-          var swS = srId('srLinkSw'), swM = srId('mmLinkSw');
-          var busy = window.__srCfgLinkBusy || {};
-          if (swS && typeof srOk === 'boolean' && !busy.sr) swS.checked = srOk;
-          if (swM && typeof mmOk === 'boolean' && !busy.mm) swM.checked = mmOk;
-          var tS = srId('srLinkState'), tM = srId('mmLinkState');
-          if (tS && typeof srOk === 'boolean') {
-            tS.textContent = busy.sr ? '处理中…' : (srOk ? ('运行中 pid=' + (srPid || '?') + '（srboot/srfwd）') : '未运行');
-          }
-          if (tM && typeof mmOk === 'boolean') {
-            tM.textContent = busy.mm ? '处理中…' : (mmOk ? ('运行中 pid=' + (mmPid || '?') + '（mgrab）') : '未运行');
-          }
-        }
-        window.__srCfgLinkPaint = srLinkPaint;
-
-        /* 原生 onActionResult 落定后调用：释放 busy 并按真实结果回填部署页开关（v2.3.0beta10） */
-        window.__srCfgLinkSync = function (which, ok, pid) {
-          try {
-            SR_LINK_BUSY[which] = false;
-            if (window.__srCfgLinkBusy) window.__srCfgLinkBusy[which] = false;
-            var sw = srId(which === 'mm' ? 'mmLinkSw' : 'srLinkSw');
-            if (sw) sw.checked = !!ok;
-            var t = srId(which === 'mm' ? 'mmLinkState' : 'srLinkState');
-            if (t) {
-              t.textContent = ok ? ('运行中 pid=' + (pid || '?') + (which === 'mm' ? '（mgrab）' : '（srboot/srfwd）')) : '未运行';
-            }
-          } catch (e) { }
-        };
-
-        function srLinkToggle(which) {
-          var b = window.AndroidLinkToggle;
-          var name = which === 'mm' ? '地图链路' : 'SR 链路';
-          if (!b) { srSay(name + '：原生桥未就绪'); return; }
-          if (SR_LINK_BUSY[which]) return;
-          var want = srChk(which === 'mm' ? 'mmLinkSw' : 'srLinkSw');
-          SR_LINK_BUSY[which] = true;
-          if (window.__srCfgLinkBusy) window.__srCfgLinkBusy[which] = true;
-          var tBusy = srId(which === 'mm' ? 'mmLinkState' : 'srLinkState');
-          if (tBusy) tBusy.textContent = '处理中…';
-          var ret = null;
-          try {
-            if (want) { if (typeof b.open === 'function') ret = b.open(which); }
-            else { if (typeof b.close === 'function') ret = b.close(which); }
-            srSay(name + (want ? '：已下发拉起指令，等待仪表进程就绪…' : '：已下发停止指令…'));
-          } catch (e) { srSay(name + '指令失败：' + e); }
-          var rej = null;
-          try { rej = (typeof ret === 'string') ? JSON.parse(ret) : ret; } catch (e2) { rej = null; }
-          if (rej && rej.busy) {
-            SR_LINK_BUSY[which] = false;
-            if (window.__srCfgLinkBusy) window.__srCfgLinkBusy[which] = false;
-            srSay(name + '：上一条指令仍在执行，请稍候');
-            try { if (typeof b.query === 'function') b.query('srcfg'); } catch (e3) { }
-            return;
-          }
-          // 兜底：原生回调丢失时 60s 后释放 busy 并按真实状态回填
-          setTimeout(function () {
-            if (!SR_LINK_BUSY[which]) return;
-            SR_LINK_BUSY[which] = false;
-            if (window.__srCfgLinkBusy) window.__srCfgLinkBusy[which] = false;
-            try { if (typeof b.query === 'function') b.query('srcfg'); } catch (e4) { }
-          }, 60000);
-        }
-
         (function srCfgInit() {
-          var sv = srId('srCfgSaveBtn');
-          if (sv) sv.addEventListener('click', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); srCfgSave(); });
           var st = srId('srStartNowBtn');
           if (st) st.addEventListener('click', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); srStartNow(); });
-          var pb = srId('srProbeBtn');
-          if (pb) pb.addEventListener('click', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); srMeterProbe(); });
-          var sbtn = srId('srStatusBtn');
-          if (sbtn) sbtn.addEventListener('click', function (ev) { if (ev && ev.preventDefault) ev.preventDefault(); srStatus(); });
-          var swS = srId('srLinkSw');
-          if (swS) swS.addEventListener('change', function () { srLinkToggle('sr'); });
-          var swM = srId('mmLinkSw');
-          if (swM) swM.addEventListener('change', function () { srLinkToggle('mm'); });
-          srCfgLoad();
-          try { if (window.AndroidLinkToggle) window.AndroidLinkToggle.query('srcfg'); } catch (e) { }
+          // beta35 r8：启动期不再调用 AndroidLinkToggle.query('srcfg')；进入链路页时 refreshDeployView 会统一刷新
         })();
       })();
 
@@ -17344,6 +17119,8 @@
               ltPaintMeter();
               ltAlert(name + ' 拉起失败', ((res.msg || '') + (res.raw ? ' ' + res.raw : '')).trim() || '仪表侧链路未拉起');
             }
+            // beta35：主页按钮处于打开态时结束「打开中…」，按真实渲染开关恢复按钮外观
+            try { ltPaint(which, LT_RENDER[which] ? 'on' : 'off'); } catch (eP) { }
             try { if (window.__srCfgLinkSync) window.__srCfgLinkSync(which, res.success ? true : !!LT_READY[which], pid); } catch (eS2) { }
           }
         };
@@ -17354,15 +17131,66 @@
           try { bridge.query(tag || 'boot'); } catch (e) { console.warn('[LINK] query 失败 ' + e); }
         }
 
-        // beta36：桌面右上角两个按钮 = 纯显示开关（只切车机端渲染/显示，不触碰仪表进程）
+        // beta35：主页右上角 SR / 地图按钮 = 「拉起仪表链路 + 打开车机端显示」
+        //   开：先切显示（立即可见），同时经 AndroidLinkToggle.open('sr'|'mm') 下发拉起；
+        //       若仪表侧本就在跑，LinkToggleBridge 预检返回 already，不重复拉起。
+        //   关：只停车机端显示，不动仪表侧进程（由设置页「仪表链路」控制停/清）。
+        function ltMainLaunch(which) {
+          var name = which === 'mm' ? '地图' : 'SR';
+          var bridge = window.AndroidLinkToggle;
+          if (LT_BUSY[which]) return;
+          if (!bridge || typeof bridge.open !== 'function') {
+            ltToast(name + '：原生桥 AndroidLinkToggle 未就绪');
+            return;
+          }
+          LT_BUSY[which] = true;
+          if (LT_BUSY[which + '_guard']) clearTimeout(LT_BUSY[which + '_guard']);
+          LT_BUSY[which + '_guard'] = setTimeout(function () {
+            if (!LT_BUSY[which]) return;
+            LT_BUSY[which] = false;
+            LT_BUSY[which + '_guard'] = null;
+            try { ltPaintMeter(); } catch (eM) { }
+            try { ltPaint(which, LT_RENDER[which] ? 'on' : 'off'); } catch (eP) { }
+            ltToast(name + ' 拉起等待超时，可再点一次');
+          }, 75000);
+          try { ltPaintMeter(); } catch (eM2) { }
+          try {
+            var ret = bridge.open(which);
+            var wasBusy = false;
+            try {
+              var rj = (typeof ret === 'string') ? JSON.parse(ret) : ret;
+              wasBusy = !!(rj && rj.busy);
+            } catch (eJ) { wasBusy = false; }
+            if (wasBusy) {
+              if (LT_BUSY[which + '_guard']) { clearTimeout(LT_BUSY[which + '_guard']); LT_BUSY[which + '_guard'] = null; }
+              LT_BUSY[which] = false;
+              try { ltPaintMeter(); } catch (eM4) { }
+              ltPaint(which, LT_RENDER[which] ? 'on' : 'off');
+              ltToast(name + ' 上一条拉起指令仍在执行，请稍候');
+            }
+          } catch (e) {
+            if (LT_BUSY[which + '_guard']) { clearTimeout(LT_BUSY[which + '_guard']); LT_BUSY[which + '_guard'] = null; }
+            LT_BUSY[which] = false;
+            try { ltPaintMeter(); } catch (eM3) { }
+            try { ltPaint(which, LT_RENDER[which] ? 'on' : 'off'); } catch (eP2) { }
+            ltToast(name + ' 拉起指令失败：' + e);
+          }
+        }
         function toggleSR() {
-          if (!LT_RENDER.sr && !LT_READY.sr) ltToast('仪表 SR 进程未运行，请到设置页「仪表链路」先拉起');
-          ltApply('sr', !LT_RENDER.sr);
+          var want = !LT_RENDER.sr;
+          ltApply('sr', want);
+          if (want) {
+            ltMainLaunch('sr');
+            if (LT_BUSY.sr) ltPaint('sr', 'busy');
+          }
         }
         function toggleMap() {
-          // beta24：恢复主页地图显示开关——仪表侧取帧需先在设置页「仪表地图」拉起
-          if (!LT_READY.mm) ltToast('仪表地图取帧未运行，请到设置页「仪表链路」先拉起「仪表地图」');
-          ltApply('mm', !LT_RENDER.mm);
+          var want = !LT_RENDER.mm;
+          ltApply('mm', want);
+          if (want) {
+            ltMainLaunch('mm');
+            if (LT_BUSY.mm) ltPaint('mm', 'busy');
+          }
         }
 
         // beta14：抽屉首页改为「顶部置顶卡片（开源说明 + 关于）+ 分类菜单」结构，这里只做置顶卡片兜底排序
@@ -17382,8 +17210,10 @@
         ltPaint('mm', 'off');
         // beta36：设置页「仪表链路」两按钮（并排）绑定
         try { ltBindMeterButtons(); } catch (e) { console.warn('[LINK] 仪表链路按钮绑定失败 ' + e); }
-        setTimeout(function () { ltSelfCheck('boot'); }, 1200);
-        setTimeout(function () { ltSelfCheck('boot2'); }, 4500);
+        // beta35 r8：启动期不再自动 query×2（每条 u+mlink c 在慢仪表上 7s+，曾把 30510 闸门排满 60~120s）；
+        // 进入链路页(refreshDeployView) 或动作完成后才刷新仪表按钮状态
+        // setTimeout(function () { ltSelfCheck('boot'); }, 1200);
+        // setTimeout(function () { ltSelfCheck('boot2'); }, 4500);
 
         // ---------- 事件绑定 ----------
         var SRBtn = document.getElementById('drawerSRBtn');
@@ -18303,7 +18133,9 @@
               if (!busy) { assetInfo = null; refresh(); }
             });
           }
-          refresh();
+          // beta35 r8：启动期不调 refresh()（会触发 SrChejiBridge.refreshDeployAsync → inspect 的 echo/p/u 三条 30510 命令，
+          // 让慢仪表上的闸门被启动流程占满）；改为进入链路页时由 refreshDeployView 调 __srChejiRefresh
+          window.__srChejiRefresh = function () { try { return refresh(); } catch (eRf) { } };
           window.__SRCHEJI_VERSION = '2.2.16-diagnose';
           console.log('[SRCHEJI] ui ready (v2.2.16-diagnose)');
         })();
@@ -18771,11 +18603,17 @@
             renderClean();
           })();
 
-          // 初始状态：先同步读缓存，再异步探测仪表实际是否已就绪
-          var st = call('status');
-          if (st && typeof st.deployed === 'boolean') deployed = st.deployed;
+          // beta35 r8：启动期不再调 status()/probe()（会经 MinimapBridge 向 30510 发 mmlink c 并触发自愈），
+          // 改为进入链路部署页时由 refreshDeployView → __mmDeployRefresh 触发一次
+          window.__mmDeployRefresh = function () {
+            try {
+              var st = call('status');
+              if (st && typeof st.deployed === 'boolean') deployed = st.deployed;
+              render();
+              call('probe');
+            } catch (eMmR) { }
+          };
           render();
-          call('probe');
           console.log('[MINIMAP] ui ready (v2.2.22-mmhttp)');
         })();
 
@@ -18792,7 +18630,7 @@
         (function minimapView() {
           var LS_ON = 'p7_minimap_view_on';
           var LS_PG = 'p7_minimap_view_page';
-          var POLL_MS = 200;            // v2.2.22-mmhttp：毫秒级节拍（200ms≈5fps），走 startFast(200)
+          var POLL_MS = 80;             // v2.3.0beta35：80ms 节拍（约 12.5 次/秒）逐帧跟上仪表环更新（实测峰值约 7fps）
           var ALIGN_MS = 2500;          // 尺寸漂移校正周期（分屏切换/安全区变化后重新对齐）
 
           var state = { on: false, page: 'clock', p: 0, side: 0, visW: 0, md5: '', dataUrl: '', base: 0, factor: 1, mode: '',
@@ -19230,6 +19068,23 @@
             if (elHint && !state.dataUrl) elHint.textContent = '等待首帧…';
           }
 
+          // beta35：打开地图显示时直接从本机 9998 拉一次最新帧（不等下一次帧变化/meta），
+          // 避免静态画面下新打开的视图一直停在「等待首帧…」；失败则等 onFrameMeta 再拉。
+          function loadLatestNow() {
+            if (!elPre || !elImg || state.deliver !== 'http') return;
+            var url = httpBaseUrl() + '/latest.jpg?t=' + (Date.now());
+            state.httpUrl = url;
+            elPre.onload = function () {
+              state.httpFails = 0;
+              state.netErr = '';
+              state.dataUrl = url;
+              elImg.src = url;
+              elImg.style.visibility = 'visible';
+              if (elHint) elHint.style.display = 'none';
+            };
+            elPre.onerror = function () { /* 首帧尚未就绪：保留等待提示，后续 meta 再拉 */ };
+            elPre.src = url;
+          }
           function stopPoll() {
             var b = bridge();
             if (b && polling) { try { b.stop(); } catch (e) { } }
@@ -19254,6 +19109,7 @@
               stagePaint();
               pushCamRatio(state.r);
               startPoll();
+              loadLatestNow();
               applyProgress(state.page === 'map' ? 1 : 0, false);
               // beta38：从屏幕左侧滑入，镜头右移随同一进度推进，不跳变
               animateStage(1);

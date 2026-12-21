@@ -50,6 +50,19 @@ public class LinkToggleBridge {
     /** beta37：历史版本进程清理（检测/清理共用一个闸门，防连点重复下发）。 */
     private final AtomicBoolean busyPurge = new AtomicBoolean(false);
 
+    /** beta35 r7：最近一次「打开地图链路」的发起时刻；供 MinimapBridge 在用户拉起窗口内暂停自愈/后台状态刷新，避免旧状态的 auto-heal 把刚拉起的 mgrab 又 stop/start 一遍。 */
+    private static volatile long sLastMmOpenAt = 0L;
+    /** beta35 r8：mm 的 open/close 任务是否在途（含 30510 排队）；在途期间禁止 MinimapHeal 写操作。 */
+    private static volatile boolean sMmOpenBusy = false;
+
+    public static long lastMmOpenAt() {
+        return sLastMmOpenAt;
+    }
+
+    public static boolean isMmOpenBusy() {
+        return sMmOpenBusy;
+    }
+
     public LinkToggleBridge(Context c) {
         this.ctx = c.getApplicationContext();
     }
@@ -70,11 +83,20 @@ public class LinkToggleBridge {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                LinkCmd.R r = safeExec(LinkCmd.CMD_STATUS, "selfcheck-" + t);
-                /* v2.2.25-beta30（mm7）：仪表侧 p7setup.sh 的 mm 字段随旧链路下线而失效，
-                 * 这里用小地图新链路（mmhttp10）真态覆盖 mm / mmpid / mm_* 相关键；
-                 * SR 键（sr / srpid）仍沿用 p7setup.sh u 的口径，两侧互不影响。 */
-                push("onState", stateJson(t, mergeMmStatus(r), "", ""));
+                try {
+                    LinkCmd.R r = safeExec(LinkCmd.CMD_STATUS, "selfcheck-" + t);
+                    /* v2.2.25-beta30（mm7）：仪表侧 p7setup.sh 的 mm 字段随旧链路下线而失效，
+                     * 这里用小地图新链路（mmhttp10）真态覆盖 mm / mmpid / mm_* 相关键；
+                     * SR 键（sr / srpid）仍沿用 p7setup.sh u 的口径，两侧互不影响。 */
+                    push("onState", stateJson(t, mergeMmStatus(r), "", ""));
+                } catch (Throwable th) {
+                    // beta35：后台线程未捕获异常会直接杀进程；这里兜底只记录并回一个空态
+                    Log.w(TAG, "query failed tag=" + t + ": " + th);
+                    try {
+                        push("onState", stateJson(t, null, "", ""));
+                    } catch (Throwable ignore) {
+                    }
+                }
             }
         }, "linktoggle-q-" + t).start();
         return ack(t);
@@ -84,8 +106,14 @@ public class LinkToggleBridge {
     @JavascriptInterface
     public String open(String which) {
         String tag = norm(which);
+        if ("mm".equals(tag)) {
+            sLastMmOpenAt = System.currentTimeMillis();
+        }
         if (!claim(tag)) {
             return "{\"ok\":false,\"async\":true,\"busy\":true,\"which\":\"" + tag + "\"}";
+        }
+        if ("mm".equals(tag)) {
+            sMmOpenBusy = true;
         }
         new Thread(new Runnable() {
             @Override
@@ -109,6 +137,9 @@ public class LinkToggleBridge {
         String tag = norm(which);
         if (!claim(tag)) {
             return "{\"ok\":false,\"async\":true,\"busy\":true,\"which\":\"" + tag + "\"}";
+        }
+        if ("mm".equals(tag)) {
+            sMmOpenBusy = true;
         }
         new Thread(new Runnable() {
             @Override
@@ -223,7 +254,8 @@ public class LinkToggleBridge {
             }
             int pidMm = parsePid(Mm7.kv(up, "mgpid"));
             String state = Mm7.kv(up, "state");
-            String lastMm = Mm7.onceProbe();
+            // beta35 r8：启动回包已带 mgpid，不再补发 mmlink c（onceProbe），省下一条 30510 命令及其 3s 间隔
+            String lastMm = up;
             boolean ok = "1".equals(Mm7.kv(up, "ok")) && pidMm > 0;
             push("onActionResult", resultJson(tag, "open", ok, Math.max(pidMm, 0), lastMm,
                     "state=" + (state.length() == 0 ? "none" : state),
@@ -254,7 +286,12 @@ public class LinkToggleBridge {
         int pid = 0;
         int fails = 0;
         String last = "";
-        while (System.currentTimeMillis() - t0 < OPEN_WAIT_MS) {
+        // beta35 r8：s1 回包已带 srpid（cmd=start_sr sr=1 pid=.. srpid=..），已就绪就不再轮询 u，省掉多条 30510 命令
+        if (r != null) {
+            last = r.out == null ? "" : r.out;
+            pid = pidOf(last, tag);
+        }
+        if (pid <= 0) while (System.currentTimeMillis() - t0 < OPEN_WAIT_MS) {
             LinkCmd.R u = safeExec(LinkCmd.CMD_STATUS, "poke-open-" + tag);
             last = u == null ? "" : u.out;
             if (u != null && u.err.length() == 0 && u.ok) {
@@ -424,6 +461,8 @@ public class LinkToggleBridge {
     private void release(String tag) {
         if ("mm".equals(tag)) {
             busyMm.set(false);
+            sMmOpenBusy = false;
+            sLastMmOpenAt = System.currentTimeMillis();
         } else {
             busySr.set(false);
         }

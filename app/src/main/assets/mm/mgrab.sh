@@ -1,346 +1,366 @@
 #!/system/bin/sh
-# VER=mgrab-v1.1-b67
+# VER=mgrab-v2.4-b35
 ############################################################
-# mgrab.sh  v1.1  (打包标记 VER=mgrab-v1.1-b67)
-# 仪表侧 ECluster 进程堆内 JPEG 采集 + HTTP 单帧服务
+# mgrab.sh v2.4 (VER=mgrab-v2.4-b35)
+# 仪表侧小地图取帧：/dev/shm/carservice/ECluster 环形缓冲读取最新 JPEG
+#   + busybox httpd 静态供帧（GET /frame.jpg）
 #
-# 目标平台 : i.MX6 / Android 12 (user, ro.debuggable=1, ro.secure=0)
-# 所需权限 : root
-# 依赖工具 : busybox 的 sh dd grep tail head cat wc nc date（sort 可选，缺失时自动退化）
+# 红线：仅手工/30510 短命令拉起，绝不写任何开机自启 / 重启拉起链路
 #
-# 红线     : 本脚本仅手工启动，严禁写入任何开机自启 / 重启拉起链路
+# 文件布局（实测）:
+#   0x000  COMM 头；0x008 seq(u32)；0x010 ring_size(u32=0x400000)；0x014 w(u32)
+#   0x364 起为数据环（BASE=868）；w 按写入字节推进
+#   记录 = 16B 记录前缀 + 负载；前缀 u32:
+#     u1 = 记录总长 - 4；u2 = 0xaaaa0003；u3 = 类型；u4 = 负载长度（JPEG 记录 u4=JPEG 长度）
+#   JPEG 记录: u3=0x416fa61d、u1=u4+12、prefix+16 起为 JPEG（FFD8FF..FFD9）
+#   其他记录（JSON 元数据等）: u3 不同，u1+4 同样等于记录总长，可按 u1 直接跳过
+#   导航活跃期环内约 7~10 帧 JPEG/s，中间夹少量 <1KB 元数据记录，不能在 w 末端硬找 JPEG。
 #
-# 设计要点 :
-#   1) 定点直取：启动时在 ECluster 堆内定位一次 JPEG SOI 地址，之后每周期
-#      只读该地址起的一个固定窗口，不做全堆扫描、不做帧头帧尾配对校验。
-#   2) 失败跳过：定位失败 / 取帧失败一律立即返回，绝不在主循环里等待，
-#      因此不会出现"卡住很久不刷新"。
-#   3) beta24 出帧层回退修复：系统无独立 nc 时回退 busybox 必须补 nc 子命令；
-#      nc 每次失败写 nc.last（NCFAIL rc=... err=...），do_tail 用 ne= 带回。
-#   4) 源未变化时重复上一帧：不产生新 JPEG 时不覆盖 cur.jpg，接收端自然
-#      拿到上一帧，视觉上不会黑屏或卡死。
-#   5) PID 自愈：ECluster 重启后 PID 变化，通过 head 3 字节廉价判据
-#      发现失效并重新定位一次。
+# 取帧策略（beta35 实车 i.MX6 高负载优化）:
+#   - 启动/失步时用窗口扫描（od -j 读环窗口 + awk 找固定特征 0300aaaa1da67041）找到最新 JPEG，
+#     并把游标定位到其记录末尾；
+#   - 之后按记录前缀 u1+4 **逐条向后走**（每条约 1 次 od -j 16B，~10ms），
+#     元数据直接跳过，JPEG 记录只保留最新一条；只对最新 JPEG 做 tail|head 提取+原子 mv。
+#   - 头部 od -j 8 -N 16 单进程读（~10ms）；纯等待时自适应 20ms/120ms 睡眠。
 #
 # 用法 :
-#   sh mgrab.sh serve     常驻：采集循环 + HTTP 服务（推荐）
-#   sh mgrab.sh lo        仅采集循环，不起 HTTP（调试用）
-#   sh mgrab.sh once      采一帧落盘后退出（自检用）
-#   sh mgrab.sh status    打印当前状态
+#   sh mgrab.sh serve     常驻：采集循环 + httpd（推荐）
+#   sh mgrab.sh lo        仅采集循环，不起 httpd（调试用）
+#   sh mgrab.sh once      读一帧落盘后退出（自检用）
+#   sh mgrab.sh status    打印状态
 #   sh mgrab.sh stop      停止
 #
-# 环境变量（均可选）:
-#   PROC=ECluster  PORT=18080  INTERVAL=0.2  MIN_LEN=1024  MAX_LEN=204800
-#   WIN_PAGES=64  STAGE1_PAGES=24  BLK=262144  MAX_SCAN=67108864
-#   MGRAB_DIR=/data/local/tmp/mgrab
-#
-# HTTP 接口 :
-#   GET http://<仪表IP>:<PORT>/            200 image/jpeg
-#   GET http://<仪表IP>:<PORT>/frame.jpg   200 image/jpeg
-#                                          503 text/plain（尚未取到任何帧）
+# 环境变量 : PORT=18080  INTERVAL=0.01  IDLE_INTERVAL=0.12  MGRAB_DIR=/data/local/tmp/mgrab
+# HTTP 接口 : GET http://<仪表IP>:<PORT>/frame.jpg  -> 200 image/jpeg
+#             首帧未就绪 -> 404（busybox httpd 默认）
 ############################################################
 
-PROC=${PROC:-ECluster}
 PORT=${PORT:-18080}
-INTERVAL=${INTERVAL:-0.2}
-MIN_LEN=${MIN_LEN:-1024}
-MAX_LEN=${MAX_LEN:-204800}
-WIN_PAGES=${WIN_PAGES:-64}
-STAGE1_PAGES=${STAGE1_PAGES:-24}
-BLK=${BLK:-262144}
-MAX_SCAN=${MAX_SCAN:-67108864}
-MGRAB_VER=mgrab-v1.1-b67
+INTERVAL=${INTERVAL:-0.01}
+IDLE_INTERVAL=${IDLE_INTERVAL:-0.12}
+MGRAB_VER=mgrab-v2.4-b35
 
 D=${MGRAB_DIR:-/data/local/tmp/mgrab}
+WWW=$D/www
+CUR=$WWW/frame.jpg
 STATE=$D/state
-CUR=$D/cur.jpg
-WIN=$D/win.bin
-VTMP=$D/ver.bin
+WINHEX=$D/win.hex
 LOG=$D/mgrab.log
 PIDF=$D/mgrab.pid
+HPIDF=$D/httpd.pid
 
-mkdir -p "$D" 2>/dev/null || exit 1
+F=/dev/shm/carservice/ECluster
+R=4194304
+BASE=868
+MINLEN=1024
+MAXLEN=524288
+U2_EXPECT=2863267843      # 0xaaaa0003
+U3_JPEG=1097901597        # 0x416fa61d
+PATHEX=0300aaaa1da67041
 
-# JPEG 二进制特征
-SOI3=$(printf '\377\330\377')
-EOI2=$(printf '\377\331')
+mkdir -p "$D" "$WWW" 2>/dev/null || exit 1
 
 log() { echo "$(date '+%m-%d %H:%M:%S' 2>/dev/null) $*" >> "$LOG"; }
 
-# ---------- 基础函数 ----------
-get_pid() {
-  _p=$(pidof "$PROC" 2>/dev/null)
-  echo "${_p%% *}"
+# 读取数据环 [rr_p, rr_p+rr_l)：rr_p 为环内相对偏移，跨文件尾部自动分段
+ring_read() {
+  rr_p=$1; rr_l=$2
+  [ "$rr_l" -le 0 ] 2>/dev/null && return 1
+  if [ $((rr_p + rr_l)) -le "$R" ]; then
+    tail -c +$((BASE + rr_p + 1)) "$F" 2>/dev/null | head -c "$rr_l"
+  else
+    rr_l1=$((R - rr_p)); rr_l2=$((rr_l - rr_l1))
+    tail -c +$((BASE + rr_p + 1)) "$F" 2>/dev/null | head -c "$rr_l1"
+    tail -c +$((BASE + 1)) "$F" 2>/dev/null | head -c "$rr_l2"
+  fi
 }
 
-h2d() { echo $((0x$1)); }
-
-# 候选段枚举（v1.1 修正）：原实现用 `$6 == ""` 挑「最大匿名 rw 段」，在 i.MX6
-# 这类 glibc 目标上会把真正承载 JPEG 的 [heap] 段整段排除（$6 恰为 "[heap]"），
-# 于是每轮都在十几 KB 的空段里空扫。现改为按优先级枚举：
-#   1) [heap]（glibc malloc 主堆，C/C++ 程序的小地图帧就在这里）
-#   2) [anon:*] / ashmem 命名匿名段
-#   3) 其余 rw 段（含已命名的 .data/.bss，作为兜底）
-# 排序只在标签层面做，具体大小由调用方按 MAX_SCAN 总预算控制。
-heap_cands() {
-  awk '$2 ~ /^rw/ {
-         split($1, a, "-");
-         k = ($6 == "[heap]") ? 1 : ((($6 ~ /^\[anon/) || ($6 ~ /ashmem/)) ? 2 : 3);
-         print k" "a[1]" "a[2];
-       }' "/proc/$1/maps" 2>/dev/null | {
-    # 仪表 busybox 可能不带 sort：无 sort 时退化为 maps 原序（候选集不变，仅优先级不排序）。
-    # 全程走管道，不在 $D 落任何临时文件——否则会被清场/残留判定当成旧文件。
-    if command -v sort >/dev/null 2>&1; then
-      sort -n -k1,1 2>/dev/null | awk '{print $2"/"$3}'
-    else
-      awk '{print $2"/"$3}'
-    fi
-  }
+# 读前缀 16B 输出 4 个 u32（不跨环尾走 od -j 单进程）
+prefix_u32() {
+  pu_p=$1
+  if [ $((pu_p + 16)) -le "$R" ]; then
+    od -An -tu4 -j $((BASE + pu_p)) -N 16 "$F" 2>/dev/null
+  else
+    ring_read "$pu_p" 16 2>/dev/null | od -An -tu4 2>/dev/null
+  fi
 }
 
-# 校验候选地址是否为一帧结构完整的 JPEG：以 SOI 起、在窗口内能读到 EOI、长度合规。
-verify_jpeg() {
-  _vp=$1; _va=$2
-  _vsk=$((_va / 4096))
-  _vrel=$((_va - _vsk * 4096))
-  dd if="/proc/$_vp/mem" bs=4096 skip=$_vsk count=$WIN_PAGES of="$VTMP" 2>>"$LOG" || return 1
-  _vsz=$(wc -c < "$VTMP" 2>/dev/null)
-  [ -z "$_vsz" ] && return 1
-  [ "$_vsz" -le "$_vrel" ] && return 1
-  _veoi=$(tail -c +$((_vrel + 1)) "$VTMP" 2>/dev/null \
-          | grep -abo -m1 "$EOI2" 2>/dev/null | head -n1 | cut -d: -f1)
-  [ -z "$_veoi" ] && return 1
-  _vlen=$((_veoi + 2))
-  [ "$_vlen" -lt "$MIN_LEN" ] && return 1
-  [ "$_vlen" -gt "$MAX_LEN" ] && return 1
+head3_hex() {
+  h3_p=$1
+  if [ $((h3_p + 3)) -le "$R" ]; then
+    od -An -tx1 -j $((BASE + h3_p)) -N 3 "$F" 2>/dev/null | tr -d ' \n'
+  else
+    ring_read "$h3_p" 3 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n'
+  fi
+}
+
+tail2_hex() {
+  t2_p=$1
+  if [ $((t2_p + 2)) -le "$R" ]; then
+    od -An -tx1 -j $((BASE + t2_p)) -N 2 "$F" 2>/dev/null | tr -d ' \n'
+  else
+    ring_read "$t2_p" 2 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n'
+  fi
+}
+
+read_hdr() {
+  set -- $(od -An -tu4 -j 8 -N 16 "$F" 2>/dev/null)
+  H_SEQ=$1; H_WS=$2; H_RS=$3; H_W=$4
+  case "$H_SEQ" in ''|*[!0-9]*) return 1 ;; esac
+  case "$H_W" in ''|*[!0-9]*) return 1 ;; esac
   return 0
 }
 
-# 在候选段内定位 SOI 绝对地址（仅启动/失效时调用）。
-# 同一次扫描内遇到多个 SOI 会逐个做 JPGE 结构校验，避免落在已释放的旧帧头上。
-locate_soi() {
-  _pid=$1
-  _scanned=0
-  _segs=0
-  for _seg in $(heap_cands "$_pid"); do
-    _lo=$(h2d "${_seg%%/*}") 2>/dev/null || continue
-    _hi=$(h2d "${_seg##*/}") 2>/dev/null || continue
-    [ "$_hi" -le "$_lo" ] && continue
-    [ $(( _hi - _lo )) -lt 8192 ] && continue
-    _segs=$((_segs + 1))
-    _cur=$_lo
-    while [ "$_cur" -lt "$_hi" ]; do
-      _win=$(( _cur + BLK ))
-      [ "$_win" -gt "$_hi" ] && _win=$_hi
-      _sk=$(( _cur / 4096 ))
-      _cnt=$(( (_win - _cur + 4095) / 4096 ))
-      _offs=$(dd if="/proc/$_pid/mem" bs=4096 skip=$_sk count=$_cnt 2>>"$LOG" \
-              | grep -abo "$SOI3" 2>/dev/null | cut -d: -f1 | head -n 12)
-      for _o in $_offs; do
-        _cand=$(( _sk * 4096 + _o ))
-        if verify_jpeg "$_pid" "$_cand"; then
-          log "locate ok addr=$_cand scanned=$_scanned segs=$_segs"
-          echo "$_cand"
-          return 0
-        fi
-      done
-      _scanned=$((_scanned + (_win - _cur)))
-      if [ "$_scanned" -ge "$MAX_SCAN" ]; then
-        log "locate budget hit scanned=$_scanned segs=$_segs"
-        return 1
-      fi
-      _cur=$_win
+# 兜底：在结束于 SL_END 的窗口内找最新完整 JPEG（固定特征 → 前缀 u32 → SOI/EOI 校验）
+scan_latest() {
+  FOUND_END=-1
+  for sl_w in 32768 65536 131072 262144 524288; do
+    sl_st=$(( (SL_END - sl_w + R) % R ))
+    if [ $((sl_st + sl_w)) -le "$R" ]; then
+      od -An -v -tx1 -j $((BASE + sl_st)) -N "$sl_w" "$F" 2>/dev/null | tr -d ' \n' > "$WINHEX" 2>/dev/null
+    else
+      sl_p1=$((R - sl_st)); sl_p2=$((sl_w - sl_p1))
+      { od -An -v -tx1 -j $((BASE + sl_st)) -N "$sl_p1" "$F" 2>/dev/null
+        od -An -v -tx1 -j "$BASE" -N "$sl_p2" "$F" 2>/dev/null; } | tr -d ' \n' > "$WINHEX" 2>/dev/null
+    fi
+    sl_offs=$(awk -v p="$PATHEX" '{ s=$0; st=0; while (length(s)>0) { i=index(s,p); if (i==0) break; print int((st+i-1)/2); st += i + length(p) - 1; s = substr(s, i+length(p)); } }' "$WINHEX" 2>/dev/null)
+    for sl_o in $sl_offs; do
+      [ -z "$sl_o" ] && continue
+      sl_pp=$(( (sl_st + sl_o - 4 + R) % R ))
+      set -- $(prefix_u32 "$sl_pp")
+      sl_u1=$1; sl_len=$4
+      case "$sl_len" in ''|*[!0-9]*) continue ;; esac
+      [ "$sl_len" -lt "$MINLEN" ] && continue
+      [ "$sl_len" -gt "$MAXLEN" ] && continue
+      [ "$sl_u1" = "$((sl_len + 12))" ] || continue
+      sl_jp=$(( (sl_pp + 16) % R ))
+      [ "$(head3_hex "$sl_jp")" = "ffd8ff" ] || continue
+      sl_tp=$(( (sl_jp + sl_len - 2) % R ))
+      [ "$(tail2_hex "$sl_tp")" = "ffd9" ] || continue
+      FOUND_START=$sl_pp
+      FOUND_LEN=$sl_len
+      FOUND_END=$(( (sl_pp + 16 + sl_len) % R ))
     done
+    [ "$FOUND_END" -ge 0 ] && return 0
   done
-  log "locate exhausted scanned=$_scanned segs=$_segs"
   return 1
 }
 
-# 采一帧；成功返回 0 且已原子更新 cur.jpg
-grab() {
-  _pid=$(get_pid)
-  [ -z "$_pid" ] && { log "pid not found ($PROC)"; return 1; }
-
-  _addr=""
-  if [ -f "$STATE" ]; then
-    read _sp _sa < "$STATE" 2>/dev/null
-    [ "$_sp" = "$_pid" ] && [ -n "$_sa" ] && _addr=$_sa
-  fi
-
-  # 廉价判据：只读 3 字节确认基址仍指向 SOI
-  if [ -n "$_addr" ]; then
-    if ! dd if="/proc/$_pid/mem" bs=1 skip=$_addr count=3 2>/dev/null \
-         | grep -aq "$SOI3" 2>/dev/null; then
-      log "head invalid, will relocate"
-      _addr=""
+# 从 WK_CUR 沿记录前缀向后走到 WK_END：元数据跳过，JPEG 只记最新一条
+# 返回 0=正常（可能无新 JPEG，FOUND_END=-1）；2=前缀失步，需要 scan_latest
+walk_records() {
+  WK_NEXT=$WK_CUR
+  FOUND_END=-1
+  wk_steps=0
+  while [ "$wk_steps" -lt 128 ]; do
+    wk_d=$(( (WK_END - WK_NEXT + R) % R ))
+    [ "$wk_d" -lt 20 ] && break
+    set -- $(prefix_u32 "$WK_NEXT")
+    wk_u1=$1; wk_u2=$2; wk_u3=$3; wk_u4=$4
+    [ "$wk_u2" = "$U2_EXPECT" ] || return 2
+    case "$wk_u1" in ''|*[!0-9]*) return 2 ;; esac
+    wk_total=$((wk_u1 + 4))
+    [ "$wk_total" -lt 20 ] && return 2
+    [ "$wk_total" -gt 1048576 ] && return 2
+    [ "$wk_total" -gt "$wk_d" ] && break
+    if [ "$wk_u3" = "$U3_JPEG" ] && [ "$wk_u4" = "$((wk_total - 16))" ] \
+       && [ "$wk_u4" -ge "$MINLEN" ] && [ "$wk_u4" -le "$MAXLEN" ]; then
+      FOUND_START=$WK_NEXT
+      FOUND_LEN=$wk_u4
+      FOUND_END=$(( (WK_NEXT + wk_total) % R ))
     fi
-  fi
-
-  if [ -z "$_addr" ]; then
-    _addr=$(locate_soi "$_pid")
-    [ -z "$_addr" ] && { log "locate failed pid=$_pid (see previous locate line)"; return 1; }
-    echo "$_pid $_addr" > "$STATE"
-    log "relocated pid=$_pid addr=$_addr"
-  fi
-
-  _sk=$((_addr / 4096))
-  _rel=$((_addr - _sk * 4096))
-  _flen=""
-
-  # 两阶段读窗口：先 96KB，不够再读 256KB
-  for _pg in $STAGE1_PAGES $WIN_PAGES; do
-    [ "$_pg" -lt "$STAGE1_PAGES" ] && _pg=$STAGE1_PAGES
-    dd if="/proc/$_pid/mem" bs=4096 skip=$_sk count=$_pg of="$WIN" 2>/dev/null || return 1
-    _sz=$(wc -c < "$WIN" 2>/dev/null)
-    [ -z "$_sz" ] && return 1
-    [ "$_sz" -le "$_rel" ] && return 1
-    _eoi=$(tail -c +$((_rel + 1)) "$WIN" 2>/dev/null \
-           | grep -abo -m1 "$EOI2" 2>/dev/null | head -n1 | cut -d: -f1)
-    if [ -n "$_eoi" ]; then
-      _flen=$((_eoi + 2))
-      break
-    fi
+    WK_NEXT=$(( (WK_NEXT + wk_total) % R ))
+    wk_steps=$((wk_steps + 1))
   done
+  return 0
+}
 
-  [ -z "$_flen" ] && { log "eoi not found pid=$_pid addr=$_addr"; return 1; }
-  [ "$_flen" -lt "$MIN_LEN" ] && { log "frame too short $_flen"; return 1; }
-  [ "$_flen" -gt "$MAX_LEN" ] && { log "frame too long $_flen"; return 1; }
-
-  tail -c +$((_rel + 1)) "$WIN" 2>/dev/null | head -c $_flen > "$CUR.tmp" 2>/dev/null || return 1
-  _got=$(wc -c < "$CUR.tmp" 2>/dev/null)
-  [ "$_got" = "$_flen" ] || { rm -f "$CUR.tmp" 2>/dev/null; return 1; }
+# 从 FOUND_START/FOUND_LEN 提取 JPEG 到 www/frame.jpg（原子改名）
+extract_frame() {
+  ef_ps=$(( (FOUND_START + 16) % R ))
+  ring_read "$ef_ps" "$FOUND_LEN" > "$CUR.tmp" 2>/dev/null
   mv -f "$CUR.tmp" "$CUR" 2>/dev/null || return 1
   return 0
 }
 
-# ---------- HTTP 单帧服务 ----------
-# 这一层是整条链路里唯一没有被「测试端在仪表上跑通」覆盖过的环节：
-# 他验证的是 grab 能不能从堆里抠出一帧落到 cur.jpg，而车机走的是 cur.jpg → nc 出帧。
-# 出帧靠 nc 的 -l/-p/-w 语义，这在精简 Android 环境里并不统一，且此处原先把
-# nc 的 stderr 连同 stdout 一起丢进 /dev/null，于是「端口没听」和「nc 不认参数」
-# 在日志里长得一模一样，现场无法区分，只能猜。
-# 现在探测一次 nc，并把失败回包只记首次与每 50 次，避免刷屏。
-#
-# beta24 critical fix：
-#   1) 回退到 busybox 时，必须补「nc」子命令：busybox 是 applet 复用二进制，
-#      `busybox -l -p PORT` 会被当成非法 applet 直接退出，正确写法是
-#      `busybox nc -l -p PORT`。旧代码只把 NCBIN 指到 busybox 却没补子命令，
-#      系统没有独立 nc 的仪表上 18080 根本没人监听 → 出帧层从未跑通。
-#   2) 监听退出码非 0 时，必须在 mgrab.log 留下带 `NCFAIL` 前缀的行：
-#      do_tail 取日志末行，采集循环的 eoi/pid 日志会把它冲掉，带前缀 + 独立
-#      nc.last 文件后，自检能直接读到出帧层的真实失败原因。
-NC_IS_BB=0
-NCBIN=$(command -v nc 2>/dev/null)
-if [ -z "$NCBIN" ] && [ -x /data/local/tmp/busybox ]; then
-  NCBIN=/data/local/tmp/busybox
-  NC_IS_BB=1
-fi
-
-nc_serve() {
-  [ -z "$NCBIN" ] && { echo "NONC" > "$D/nc.last"; return 0; }
-  if [ "$NC_IS_BB" = "1" ]; then
-    "$NCBIN" nc -l -p "$PORT" -w 3 >/dev/null 2>"$D/nc.err"
-  else
-    "$NCBIN" -l -p "$PORT" -w 3 >/dev/null 2>"$D/nc.err"
-  fi
-  _rc=$?
-  [ "$_rc" = "0" ] && { echo "OK" > "$D/nc.last"; return 0; }
-  _k=$(cat "$D/nc.n" 2>/dev/null)
-  [ -n "$_k" ] || _k=0
-  _k=$((_k + 1))
-  echo "$_k" > "$D/nc.n" 2>/dev/null
-  _e=$(head -n 1 "$D/nc.err" 2>/dev/null | tr -d '\r' | tr -c 'a-zA-Z0-9:=._-' ' ' | cut -c1-48)
-  [ -n "$_e" ] || _e=none
-  echo "NCFAIL rc=$_rc n=$_k err=$_e" > "$D/nc.last" 2>/dev/null
-  if [ "$_k" = "1" ] || [ $((_k % 50)) = 0 ]; then
-    log "NCFAIL rc=$_rc n=$_k err=$_e"
-  fi
-  return 0
+# ---------- HTTP 供帧（busybox httpd） ----------
+HTTPD=""
+HPID=""
+find_httpd() {
+  for h_x in /sbin/httpd /usr/sbin/httpd /bin/busybox; do
+    if [ -x "$h_x" ]; then HTTPD=$h_x; return 0; fi
+  done
+  HTTPD=$(command -v httpd 2>/dev/null)
+  [ -n "$HTTPD" ]
 }
 
-serve() {
-  if [ -z "$NCBIN" ]; then
-    log "abort: nc not found, cannot listen on :$PORT"
-    return 1
-  fi
-  log "http listen on :$PORT nc=$NCBIN"
-  while :; do
-    if [ -s "$CUR" ]; then
-      _n=$(wc -c < "$CUR" 2>/dev/null)
-      [ -z "$_n" ] && _n=0
-      if [ "$_n" -gt 0 ]; then
-        {
-          printf 'HTTP/1.1 200 OK\r\n'
-          printf 'Content-Type: image/jpeg\r\n'
-          printf 'Content-Length: %d\r\n' "$_n"
-          printf 'Cache-Control: no-store, no-cache, must-revalidate\r\n'
-          printf 'Pragma: no-cache\r\n'
-          printf 'Connection: close\r\n\r\n'
-          cat "$CUR"
-        } | nc_serve
-        continue
-      fi
-    fi
-    {
-      printf 'HTTP/1.1 503 Service Unavailable\r\n'
-      printf 'Content-Type: text/plain\r\n'
-      printf 'Content-Length: 8\r\n'
-      printf 'Connection: close\r\n\r\n'
-      printf 'no frame'
-    } | nc_serve
+start_http() {
+  [ -n "$HTTPD" ] || find_httpd || { log "httpd not found"; return 1; }
+  for hd in /proc/[0-9]*; do
+    hi=${hd#/proc/}
+    [ "$hi" = "$$" ] && continue
+    hc=""
+    [ -r "$hd/cmdline" ] && hc=$(tr '\0' ' ' < "$hd/cmdline" 2>/dev/null)
+    case "$hc" in
+      *httpd*"-p $PORT"*"-h $WWW"*) kill -9 "$hi" 2>/dev/null ;;
+    esac
   done
+  if [ "$HTTPD" = "/bin/busybox" ]; then
+    "$HTTPD" httpd -f -p "$PORT" -h "$WWW" >>"$D/httpd.log" 2>&1 </dev/null &
+    HPID=$!
+  else
+    "$HTTPD" -f -p "$PORT" -h "$WWW" >>"$D/httpd.log" 2>&1 </dev/null &
+    HPID=$!
+  fi
+  echo "$HPID" > "$HPIDF" 2>/dev/null
+  log "httpd start pid=$HPID port=$PORT root=$WWW bin=$HTTPD"
 }
 
 # ---------- 采集循环 ----------
-SLEEPV=$INTERVAL
-if ! sleep 0.1 2>/dev/null; then
-  SLEEPV=1
-  log "float sleep unsupported, fallback interval=1s"
-fi
-
-loop() {
+collect_loop() {
+  cl_seen_w=0; cl_cursor=0; cl_need_scan=1; cl_last_jpeg_end=-1
+  cl_err_t=0; cl_okn=0; cl_errn=0; cl_tick=0; cl_idle=0
   while :; do
-    grab
-    sleep "$SLEEPV" 2>/dev/null
+    cl_got=0
+    if read_hdr; then
+      cl_end=$((H_W % R))
+      if [ "$cl_need_scan" = "1" ] || [ "$H_W" != "$cl_seen_w" ]; then
+        cl_did=0
+        if [ "$cl_need_scan" = "0" ]; then
+          WK_END=$cl_end; WK_CUR=$cl_cursor
+          walk_records; wk_rc=$?
+          if [ "$wk_rc" = "0" ]; then
+            cl_cursor=$WK_NEXT
+            cl_did=1
+          else
+            cl_need_scan=1
+            log "resync seq=$H_SEQ w=$H_W cur=$cl_cursor rc=$wk_rc"
+          fi
+        fi
+        if [ "$cl_need_scan" = "1" ]; then
+          SL_END=$cl_end
+          if scan_latest; then
+            sc_start=$FOUND_START; sc_len=$FOUND_LEN; sc_end=$FOUND_END
+            cl_cursor=$sc_end
+            cl_need_scan=0
+            cl_did=2
+            # 从扫描到的 JPEG 末尾继续走到当前 w 末端，跳过尾部元数据
+            WK_END=$cl_end; WK_CUR=$cl_cursor
+            walk_records
+            if [ "$?" = "0" ]; then cl_cursor=$WK_NEXT; else cl_need_scan=1; fi
+            FOUND_START=$sc_start; FOUND_LEN=$sc_len; FOUND_END=$sc_end
+          else
+            cl_errn=$((cl_errn + 1))
+            cl_now=$(date +%s 2>/dev/null)
+            case "$cl_now" in ''|*[!0-9]*) cl_now=0 ;; esac
+            if [ $((cl_now - cl_err_t)) -ge 2 ]; then
+              cl_err_t=$cl_now
+              log "scan_miss seq=$H_SEQ w=$H_W end=$cl_end err=$cl_errn"
+            fi
+          fi
+        fi
+        cl_seen_w=$H_W
+        if [ "$cl_did" != "0" ] && [ "$FOUND_END" -ge 0 ] && [ "$FOUND_END" != "$cl_last_jpeg_end" ]; then
+          # 热路径不再每帧 head/tail 校验（前缀 u2/u3/u1/u4 已由 walk/scan 校验；HTTP 客户端再做整帧校验）
+          if extract_frame; then
+            cl_last_jpeg_end=$FOUND_END
+            cl_okn=$((cl_okn + 1))
+            cl_got=1
+            echo "$H_SEQ $FOUND_LEN $FOUND_START $FOUND_END" > "$STATE"
+            if [ "$cl_okn" = "1" ] || [ $((cl_okn % 50)) = 0 ]; then
+              log "frame seq=$H_SEQ len=$FOUND_LEN start=$FOUND_START end=$FOUND_END n=$cl_okn"
+            fi
+          else
+            cl_errn=$((cl_errn + 1))
+            cl_need_scan=1
+            log "extract_fail seq=$H_SEQ len=$FOUND_LEN start=$FOUND_START"
+          fi
+        fi
+      fi
+    fi
+    cl_tick=$((cl_tick + 1))
+    if [ $((cl_tick % 50)) = 0 ] && [ -n "$HPID" ]; then
+      if ! kill -0 "$HPID" 2>/dev/null; then
+        log "httpd dead, restart"
+        start_http
+      fi
+    fi
+    if [ "$cl_got" = "1" ]; then
+      cl_idle=0
+      sleep "$INTERVAL" 2>/dev/null || sleep 1
+    else
+      cl_idle=$((cl_idle + 1))
+      if [ "$cl_idle" -lt 12 ]; then
+        sleep 0.02 2>/dev/null || sleep 1
+      else
+        sleep "$IDLE_INTERVAL" 2>/dev/null || sleep 1
+      fi
+    fi
   done
 }
 
-# ---------- 入口 ----------
+serve() {
+  echo $$ > "$PIDF"
+  echo "$MGRAB_VER" > "$D/ver"
+  [ -f "$F" ] || log "warn: $F missing"
+  rm -f "$CUR.tmp" 2>/dev/null
+  start_http
+  log "serve ver=$MGRAB_VER pid=$$ port=$PORT iv=$INTERVAL idle=$IDLE_INTERVAL"
+  collect_loop
+}
+
+do_once() {
+  read_hdr || { echo "FAIL no_header"; return 1; }
+  SL_END=$((H_W % R))
+  if scan_latest && extract_frame; then
+    echo "$H_SEQ $FOUND_LEN $FOUND_START $FOUND_END" > "$STATE"
+    echo "OK seq=$H_SEQ len=$FOUND_LEN start=$FOUND_START end=$FOUND_END w=$H_W -> $CUR"
+    return 0
+  fi
+  echo "FAIL seq=$H_SEQ w=$H_W end=$SL_END"
+  return 1
+}
+
+do_status() {
+  echo "ver    : $(cat "$D/ver" 2>/dev/null)"
+  echo "pid    : $(cat "$PIDF" 2>/dev/null) httpd=$(cat "$HPIDF" 2>/dev/null)"
+  echo "state  : $(cat "$STATE" 2>/dev/null)"
+  echo "frame  : $(wc -c < "$CUR" 2>/dev/null) bytes $CUR"
+  echo "src    : $(od -An -tu4 -j 8 -N 16 "$F" 2>/dev/null)"
+  echo "logs   :"
+  tail -n 12 "$LOG" 2>/dev/null
+}
+
+do_stop() {
+  for sf in "$PIDF" "$HPIDF"; do
+    [ -f "$sf" ] || continue
+    sp=$(cat "$sf" 2>/dev/null)
+    case "$sp" in ''|*[!0-9]*) continue ;; esac
+    kill "$sp" 2>/dev/null
+  done
+  for sd in /proc/[0-9]*; do
+    si=${sd#/proc/}
+    sc=""
+    [ -r "$sd/cmdline" ] && sc=$(tr '\0' ' ' < "$sd/cmdline" 2>/dev/null)
+    case "$sc" in
+      *mgrab.sh*serve*|*mgrab.sh*lo*) kill -9 "$si" 2>/dev/null ;;
+      *httpd*"-p $PORT"*"-h $WWW"*) kill -9 "$si" 2>/dev/null ;;
+      *httpd*"-h $WWW"*"-p $PORT"*) kill -9 "$si" 2>/dev/null ;;
+    esac
+  done
+  rm -f "$PIDF" "$HPIDF" 2>/dev/null
+  echo "stopped"
+}
+
 case "$1" in
-  serve)
-    echo $$ > "$PIDF"
-    echo "$MGRAB_VER" > "$D/ver"
-    loop &
-    _lp=$!
-    trap 'kill $_lp 2>/dev/null; exit 0' INT TERM
-    serve
-    ;;
+  serve) serve ;;
   lo)
     echo $$ > "$PIDF"
     echo "$MGRAB_VER" > "$D/ver"
-    loop
+    collect_loop
     ;;
-  once)
-    if grab; then
-      echo "OK $(wc -c < "$CUR") bytes -> $CUR"
-    else
-      echo "FAIL, see $LOG"
-      exit 1
-    fi
-    ;;
-  status)
-    echo "proc   : $PROC (pid $(get_pid))"
-    echo "state  : $(cat "$STATE" 2>/dev/null)"
-    echo "frame  : $(wc -c < "$CUR" 2>/dev/null) bytes  $CUR"
-    echo "logs   :"
-    tail -n 12 "$LOG" 2>/dev/null
-    ;;
-  stop)
-    [ -f "$PIDF" ] && kill "$(cat "$PIDF")" 2>/dev/null
-    pkill -f "mgrab.sh" 2>/dev/null
-    echo "stopped"
-    ;;
-  *)
-    echo "usage: sh mgrab.sh {serve|lo|once|status|stop}"
-    ;;
+  once) do_once ;;
+  status) do_status ;;
+  stop) do_stop ;;
+  *) echo "usage: sh mgrab.sh {serve|lo|once|status|stop}" ;;
 esac

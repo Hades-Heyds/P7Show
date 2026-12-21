@@ -352,6 +352,11 @@ public class SrReceiverService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         startForegroundCompat();
+        // beta35：仅本次 onStartCommand 真正启动/重启了接收循环时才探活一次 CMD_STATUS。
+        // 旧实现每次幂等 startForegroundService（P7App/SrBridge/openSR/SrWatchdog 启动期各发一次）
+        // 都 sendOnce 一条 p7setup.sh u（仪表侧 ~8s/条 + 3s 间隔离散），把 30510 闸门堵满一分钟，
+        // 主页按钮的 s1/mmlink u 拉起命令被排队几十秒。
+        final boolean wasRunning = sRunning;
         try {
             SrRuntime.init(this);
         } catch (Throwable t) {
@@ -399,10 +404,8 @@ public class SrReceiverService extends Service {
 
         // 服务（重）建时探活一次：覆盖"车机先起、仪表后断电重来"的场景。
         // v1.2 起不再走 SrSelfHealer，改为经 LinkSession 闸门下发唯一短命令 p7setup.sh u（只读复核）。
-        try {
-            LinkSession.sendOnce("sr-service-probe", LinkCmd.CMD_STATUS);
-        } catch (Throwable t) {
-            Log.w(TAG, "service probe failed: " + t);
+        if (!wasRunning) {
+            Log.i(TAG, "receiver started (beta35 r8: 启动期不再发送 sr-service-probe，避免占用 30510 闸门)");
         }
         // START_STICKY：被系统回收后自动重建
         return START_STICKY;

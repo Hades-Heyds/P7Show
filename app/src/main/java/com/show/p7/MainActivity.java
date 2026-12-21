@@ -811,10 +811,7 @@ public class MainActivity extends Activity {
         linkToggleBridge.attach(webView);
         webView.addJavascriptInterface(linkToggleBridge, "AndroidLinkToggle");
 
-        // v2.2.7 热修：FTP 急救桥。仪表 30510 被堵死黑屏后，exec 通道（p7assistctl / s/u/rs/rm/ca）全废，
-        // FTP 2221 是唯一还活着的通道。本桥只做「先读留档 → 覆盖为空壳 exit 0」，覆盖同路径保留 inode 与权限。
-        srRescueBridge = new SrRescueBridge(this);
-        webView.addJavascriptInterface(srRescueBridge, "AndroidSrRescueBridge");
+        // v2.3.0beta35：旧 FTP 急救桥（SrRescueBridge，面向已下线的 mmhttp5/p7assist 旧链路）已移除，不再注册 JS 接口。
 
         // ---------- v2.2.25-beta40：左上角导航信息卡片的数据桥 ----------
         // beta71：导航信息同步功能停用（组件与桥保留，不启用）。NavSource 轮询不启动，
@@ -895,6 +892,14 @@ public class MainActivity extends Activity {
         }
 
         checkSignature(); // v2.0.5：签名指纹校验（非官方签名仅警告，不阻断使用）
+
+        // 仅 debuggable 构建开放 WebView 调试（本地开发用，release 包保持关闭）
+        try {
+            if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+            }
+        } catch (Throwable ignore) {
+        }
 
         webView.loadUrl("file:///android_asset/index.html");
     }

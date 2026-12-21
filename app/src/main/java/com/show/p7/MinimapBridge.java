@@ -45,7 +45,7 @@ public final class MinimapBridge {
     private static final int MIN_INTERVAL_SEC = 1;
 
     /** 快速模式最小推送间隔（毫秒）；startFast 生效，start(int sec) 语义不变。 */
-    private static final int MIN_INTERVAL_MS = 100;
+    private static final int MIN_INTERVAL_MS = 50;
 
     /** 相同画面（md5 相同）的去重窗口：startFast 生效时用 800ms（静态画面不再压到 1 帧/5s）。 */
     private static final long DEDUP_FAST_MS = 800L;
@@ -76,7 +76,7 @@ public final class MinimapBridge {
     private static final long HEAL_STEAL_MS = 60000L;
 
     /** 真实部署状态缓存有效期（30510 串行通道，避免高频探测）。 */
-    private static final long VERIFY_TTL_MS = 15000L;
+    private static final long VERIFY_TTL_MS = 60000L;
 
     private final Activity activity;
     private final WebView webView;
@@ -272,6 +272,7 @@ public final class MinimapBridge {
             dedupMs = DEDUP_FAST_MS;
             pushing = true;
             lastMd5 = "";
+            try { MiniMapRxService.setPollMs(m); } catch (Throwable ignore) { }   // beta35：仅地图显示打开时提到 80ms
             MiniMapRxService.start(activity);
             pushState();
             JSONObject o = new JSONObject();
@@ -317,6 +318,7 @@ public final class MinimapBridge {
             dedupMs = DEDUP_SLOW_MS;
             pushing = true;
             lastMd5 = "";
+            try { MiniMapRxService.setPollMs(intervalMs); } catch (Throwable ignore) { }
             MiniMapRxService.start(activity);
             pushState();
             JSONObject o = new JSONObject();
@@ -339,6 +341,7 @@ public final class MinimapBridge {
     public String stop() {
         try {
             pushing = false;
+            try { MiniMapRxService.setPollMs(250); } catch (Throwable ignore) { }
             pushState();
             return "{\"stopped\":true,\"service_running\":" + MiniMapRxService.isRunning() + "}";
         } catch (Throwable t) {
@@ -399,24 +402,30 @@ public final class MinimapBridge {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                String text;
                 try {
-                    // v2.3.0beta33：地图链路只看 mgrab（Mm7）状态；MmRpcDeployer.statusText() 现为
-                    // p7setup.sh u（SR 域）+ Mm7 地图域合并版，其 ok 是 p7setup 的 ok=1，不能作地图判据。
-                    text = Mm7.statusText();
-                } catch (Throwable t) {
-                    text = "status_probe_failed:" + t;
+                    String text;
+                    final long snapAt = System.currentTimeMillis();
+                    try {
+                        // v2.3.0beta33：地图链路只看 mgrab（Mm7）状态；MmRpcDeployer.statusText() 现为
+                        // p7setup.sh u（SR 域）+ Mm7 地图域合并版，其 ok 是 p7setup 的 ok=1，不能作地图判据。
+                        text = Mm7.statusText();
+                    } catch (Throwable t) {
+                        text = "status_probe_failed:" + t;
+                    }
+                    lastStatusText = text;
+                    // v2 §10：--status 第二行是「分号 + 空格」分隔，按空格切会得到 "none;"；
+                    // grab/boot 一律按 != none 判活，禁止硬编码比 "running"（运行态取值未经实测）。
+                    MmRpcDeployer.Status st = MmRpcDeployer.parseStatus(text);
+                    boolean up = st.l1();
+                    deployedReal = Boolean.valueOf(up);
+                    deployCheckedAt = System.currentTimeMillis();
+                    deployVerifyMsg = up ? ("仪表侧 mgrab 运行中 " + st.brief()) : healMsg(st, text);
+                    autoHeal(st, snapAt);
+                    pushState();
+                } catch (Throwable th) {
+                    // beta35：兜底后台线程异常，避免偶发状态解析/回调异常把进程带崩
+                    Log.w(TAG, "probe failed: " + th);
                 }
-                lastStatusText = text;
-                // v2 §10：--status 第二行是「分号 + 空格」分隔，按空格切会得到 "none;"；
-                // grab/boot 一律按 != none 判活，禁止硬编码比 "running"（运行态取值未经实测）。
-                MmRpcDeployer.Status st = MmRpcDeployer.parseStatus(text);
-                boolean up = st.l1();
-                deployedReal = Boolean.valueOf(up);
-                deployCheckedAt = System.currentTimeMillis();
-                deployVerifyMsg = up ? ("仪表侧 mgrab 运行中 " + st.brief()) : healMsg(st, text);
-                autoHeal(st);
-                pushState();
             }
         }, "mm-probe").start();
         return "{\"accepted\":true}";
@@ -471,7 +480,7 @@ public final class MinimapBridge {
      * （15s→30s→60s→120s→240s→上限 300s）节流，并只做「就地重启守护 / 基准重建」，
      * <b>不再每 15 秒整包重装</b>（重装不修复开机入口，是本次死循环的成因）。
      */
-    private void autoHeal(final MmRpcDeployer.Status st) {
+    private void autoHeal(final MmRpcDeployer.Status st, final long snapAt) {
         if (MinimapHeal.busy() || deploying.get() || restoring.get()) {
             return;
         }
@@ -510,6 +519,27 @@ public final class MinimapBridge {
         MinimapHeal.Tick t = MinimapHeal.tick(activity, st, onceOut);
         lastHealJson = MinimapHeal.stateJson(activity);
         Log.i(TAG, "heal| action=" + t.action + " note=" + t.note);
+        // beta35 r7：用户刚点了「打开地图」（主页按钮/设置页开关）时，状态快照可能是拉起前的旧值；
+        // 此时禁止自愈再下发 restart/rebuild/redeploy（实测 19:03 曾把刚拉起的 mgrab 10583 又 stop 掉，
+        // 多等 10~30s 才显示）。只更新展示状态，等预热窗口过去后由下一轮探测重新判定。
+        boolean healAction = t.action != MinimapHeal.Action.HEALTHY
+                && t.action != MinimapHeal.Action.IDLE
+                && t.action != MinimapHeal.Action.WAIT_VIEW;
+        if (healAction) {
+            long lastOpenAt = LinkToggleBridge.lastMmOpenAt();
+            long sinceOpen = System.currentTimeMillis() - lastOpenAt;
+            boolean staleSnap = lastOpenAt > 0L && snapAt > 0L && snapAt <= lastOpenAt;
+            boolean openBusy = LinkToggleBridge.isMmOpenBusy();
+            if (staleSnap || openBusy || (sinceOpen >= 0 && sinceOpen < 30000L) || Mm7.inWarmup()) {
+                Log.i(TAG, "heal| skip action=" + t.action + " staleSnap=" + staleSnap
+                        + " openBusy=" + openBusy + " mm_open_ago=" + sinceOpen
+                        + " warmup=" + Mm7.inWarmup());
+                if (st != null) {
+                    deployVerifyMsg = healMsg(st, lastStatusText);
+                }
+                return;
+            }
+        }
         if (t.action == MinimapHeal.Action.HEALTHY || t.action == MinimapHeal.Action.IDLE) {
             return;
         }
@@ -1101,11 +1131,18 @@ public final class MinimapBridge {
         if (deploying.get() || restoring.get()) {
             return;
         }
+        // beta35 r8：用户打开/关闭地图链路的在途窗口 + 完成后 30s 内不做后台仪表状态刷新，
+        // 把 30510 闸门让给 CMD_UP / d 等用户命令，避免启动期把闸门排满。
+        long sinceOpen = System.currentTimeMillis() - LinkToggleBridge.lastMmOpenAt();
+        if (LinkToggleBridge.isMmOpenBusy() || (sinceOpen >= 0 && sinceOpen < 30000L)) {
+            return;
+        }
         deployCheckedAt = now;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
+                    final long snapAt = System.currentTimeMillis();
                     // v2.3.0beta33：同上，地图链路态只取 Mm7.statusText()
                     String text = Mm7.statusText();
                     lastStatusText = text;
@@ -1115,7 +1152,7 @@ public final class MinimapBridge {
                     if (!up) {
                         deployVerifyMsg = healMsg(st, text);
                     }
-                    autoHeal(st);
+                    autoHeal(st, snapAt);
                     pushState();
                 } catch (Throwable t) {
                     Log.w(TAG, "refresh failed: " + t);

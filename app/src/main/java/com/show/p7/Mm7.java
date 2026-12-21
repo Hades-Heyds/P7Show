@@ -211,6 +211,12 @@ public final class Mm7 {
         sStartedAt = System.currentTimeMillis();
     }
 
+    /** 是否处于「刚拉起」预热窗口（避免把热路径拿旧状态误判 grab_dead 再行 stop/start）。 */
+    public static boolean inWarmup() {
+        long t = sStartedAt;
+        return t > 0L && System.currentTimeMillis() - t < WARMUP_MS;
+    }
+
     public static boolean start() {
         sStartedAt = System.currentTimeMillis();
         String out = exec(CMD_UP);
@@ -354,6 +360,12 @@ public final class Mm7 {
             sock = new java.net.Socket();
             sock.connect(new java.net.InetSocketAddress(host, HTTP_PORT), Math.min(timeoutMs, 1500));
             sock.setSoTimeout(Math.max(1000, timeoutMs));
+            // v2.3.0beta35：仪表供帧为 busybox httpd，需发标准 GET 请求；按 Content-Length 读满。
+            java.io.OutputStream out = sock.getOutputStream();
+            String req = "GET " + MiniMapRxService.FRAME_PATH + " HTTP/1.0\r\nHost: " + host
+                    + "\r\nConnection: close\r\n\r\n";
+            out.write(req.getBytes("US-ASCII"));
+            out.flush();
             in = new java.io.BufferedInputStream(sock.getInputStream(), 8192);
             String head = readHead(in, 4096);
             if (head == null || head.length() == 0) {
@@ -760,9 +772,12 @@ public final class Mm7 {
         r.ecluster = "none";
         r.stage = "remove";
         try {
-            stop();
+            // beta35：先用短命令 w 停进程（含 httpd 进程组）并清掉 /data/local/tmp/mgrab 下
+            // www/frame.jpg、state、httpd.log 等运行期文件，再由 FTP 删除脚本本体。
+            String w = exec(CMD_WIPE);
+            r.add("wipe| " + LinkCmd.oneLine(w));
         } catch (Throwable t) {
-            r.add("stop failed: " + t);
+            r.add("wipe failed: " + t);
         }
         FtpChannel ftp = null;
         int left = 0;

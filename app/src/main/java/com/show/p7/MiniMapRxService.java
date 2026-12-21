@@ -60,10 +60,10 @@ public final class MiniMapRxService extends Service {
     /**
      * 仪表侧 HTTP 端口（beta57：仪表堆内取帧 mgrab.sh 默认监听 18080）。
      *
-     * <p>链路切换依据《仪表堆内 JPEG 取帧集成技术文档》：仪表侧由 mgrab.sh 直接从 ECluster
-     * 进程堆里定点取 JPEG，用 {@code nc -l -p 18080} 按「一连接一帧」吐 HTTP 响应；
-     * 车机侧只做短连接 GET，不再依赖 busybox httpd 静态目录（旧 mmhttp12 / 9999）。
-     * 端口 18080 是测试端选定值，刻意避开 9999 / 30510 / 7003。
+     * <p>v2.3.0beta35：仪表侧由 mgrab.sh v2.0 读取 /dev/shm/carservice/ECluster 环形缓冲最新帧，
+     * 写入 www/frame.jpg，由 busybox httpd 持续监听 18080 提供标准 HTTP 静态响应；
+     * 本类每 80ms 主动 GET /frame.jpg（短连接），按 Content-Length 读满并做结构校验。
+     * 旧 nc 一连接一帧（无请求行）契约已随旧链路一并下线。</p>
      */
     public static final int PORT = 18080;
 
@@ -112,9 +112,9 @@ public final class MiniMapRxService extends Service {
      * 轮询取 200~300 ms 才能把每一拍都取走；仪表 RTT 实测 0.3~0.5 ms，四倍频的代价可忽略。
      * **任何降级/熔断分支都不得把它放大到分钟级。**
      */
-    public static final int DEFAULT_POLL_MS = 200;
-    /** 允许的间隔下界（跟手档 200~500 ms）。 */
-    public static final int MIN_POLL_MS = 200;
+    public static final int DEFAULT_POLL_MS = 250;
+    /** 允许的间隔下界（实时档 80ms；环更新实测峰值约 7fps，80ms 轮询可逐帧捕获）。 */
+    public static final int MIN_POLL_MS = 50;
     /** 允许的间隔上界（文档 §5.2：降频最低不得低于 2 s，这里放宽到 5 s 由配置自担）。 */
     public static final int MAX_POLL_MS = 5000;
 
@@ -193,6 +193,8 @@ public final class MiniMapRxService extends Service {
     private static volatile int s503s;
     private static volatile int s404s;
     private static volatile int sSame;
+    /** 静态画面心跳：连续相同帧每 N 拍也回调一次 sink，便于刚打开的地图/新挂载的接收端立即拿到最新帧 */
+    private static volatile int sSameNotify;
     private static volatile int sLenBad;
     private static volatile long sLastOkMs;
     private static volatile boolean sStale;
@@ -732,6 +734,13 @@ public final class MiniMapRxService extends Service {
             sock.setReuseAddress(true);
             sock.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
             sock.setSoTimeout(READ_TIMEOUT_MS);
+            // v2.3.0beta35：仪表侧供帧改为 busybox httpd（GET /frame.jpg），
+            // 必须发送标准 HTTP 请求行，再按 Content-Length 读满帧体。
+            java.io.OutputStream out = sock.getOutputStream();
+            String req = "GET " + FRAME_PATH + " HTTP/1.0\r\nHost: " + host
+                    + "\r\nConnection: close\r\n\r\n";
+            out.write(req.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            out.flush();
             in = new BufferedInputStream(sock.getInputStream(), 8192);
             String head = readHeader(in, HEAD_MAX);
             if (head == null) {
@@ -850,24 +859,34 @@ public final class MiniMapRxService extends Service {
             sLastH = sof == null ? -1 : sof[1];
             String md5 = md5Hex(jpeg);
             boolean changed = !md5.equals(sLastMd5);
+            boolean notify = changed;
             if (changed) {
                 sLastMd5 = md5;
+                sSameNotify = 0;
                 publishFrame(jpeg, md5, now, r);
             } else {
                 // 静态画面：帧内容一模一样，不用重绘，但链路是活的（sLastMs 已刷新）
                 sSame++;
+                sSameNotify++;
+                if (sSameNotify >= 12) {   // ~1s @80ms：相同帧也回调一次，供新打开的视图补帧
+                    sSameNotify = 0;
+                    notify = true;
+                }
             }
             checkFreshness(lm, dt);
             // beta32：每拍一条拉帧日志（1 s 一条，量可控），字段按测试端《帧校验缺陷 v1》§4 P1 扩展：
             // http 记录真实状态码（旧实现恒为 "-"）；raw_len 是收到的字节数、acc_len 是通过校验的字节数
             // （旧 len 语义混淆，会被误读成"没收到数据"）；tail4 直接暴露尾部是否为零填充。
-            Log.i(TAG, "pull| seq=" + sPullSeq + " interval_ms=" + interval + " http=" + code
-                    + " raw_len=" + body.length + " acc_len=" + jpeg.length + " accepted=1"
-                    + " decode_ok=" + (sLastDecodeOk ? 1 : 0) + " tail4=" + sLastTail4
-                    + " eoi_pos=" + sLastEoiPos + " ratio=" + acceptRatio()
-                    + " md5=" + shortMd5(md5) + " changed=" + (changed ? 1 : 0) + " err=");
+            // beta35：80ms 轮询下不再每拍写日志（12.5 行/秒会刷爆 logcat/磁盘）；变化帧全记，静止每 25 拍一条
+            if (changed || (sPullSeq % 25L) == 0L) {
+                Log.i(TAG, "pull| seq=" + sPullSeq + " interval_ms=" + interval + " http=" + code
+                        + " raw_len=" + body.length + " acc_len=" + jpeg.length + " accepted=1"
+                        + " decode_ok=" + (sLastDecodeOk ? 1 : 0) + " tail4=" + sLastTail4
+                        + " eoi_pos=" + sLastEoiPos + " ratio=" + acceptRatio()
+                        + " md5=" + shortMd5(md5) + " changed=" + (changed ? 1 : 0) + " err=");
+            }
             FrameSink sink = sSink;
-            if (sink != null && changed) {
+            if (sink != null && notify) {
                 try {
                     sink.onFrame(jpeg, now, r);
                 } catch (Throwable t) {

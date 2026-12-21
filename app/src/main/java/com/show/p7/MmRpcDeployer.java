@@ -454,7 +454,7 @@ public final class MmRpcDeployer {
         } catch (Throwable t) {
             pid = 0;
         }
-        boolean live = Mm7.waitReady(4, 400);
+        boolean live = Mm7.waitReady(15, 300);
         r.grab = pid > 0 ? "ok" : "none";
         r.mapLive = live ? 1 : 0;
         r.mapWhy = live ? "none" : (pid > 0 ? "pending" : "grab_dead");

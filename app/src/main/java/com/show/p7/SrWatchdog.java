@@ -51,10 +51,12 @@ public class SrWatchdog {
     /** 用户是否打开了仪表 SR（前端 ltApply 处同步过来）。 */
     private volatile boolean armed = false;
 
-    private int reopenCount = 0;
-    private long lastCount = -1L;
-    private long lastChangeAt = 0L;
-    private long lastDiagAt = 0L;
+    private volatile int reopenCount = 0;
+    private volatile long lastCount = -1L;
+    private volatile long lastChangeAt = 0L;
+    private volatile long lastDiagAt = 0L;
+
+    private final java.util.concurrent.atomic.AtomicBoolean probing = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     private volatile boolean abnormal = false;
     private volatile String abnormalMsg = "";
@@ -62,12 +64,32 @@ public class SrWatchdog {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
+            // beta35：看门狗探测会走 30510 短命令（LinkCmd 串行闸门 + 最长 12s 超时 + LinkSelfCheck），
+            // 绝不能在主线程执行——18:14/18:20 实车两次 ANR（Input dispatching timed out 5s）即此处阻塞所致。
+            // main Handler 只负责定时调度，探测放到独立后台线程。
             try {
-                probe();
-            } catch (Throwable t) {
-                Log.w(TAG, "probe failed: " + t);
+                if (armed && probing.compareAndSet(false, true)) {
+                    try {
+                        new Thread(new Runnable() {
+                            @Override
+                            public void run() {
+                                try {
+                                    probe();
+                                } catch (Throwable t) {
+                                    Log.w(TAG, "probe failed: " + t);
+                                } finally {
+                                    probing.set(false);
+                                }
+                            }
+                        }, "sr-watchdog-probe").start();
+                    } catch (Throwable t) {
+                        probing.set(false);
+                        Log.w(TAG, "probe spawn failed: " + t);
+                    }
+                }
+            } finally {
+                main.postDelayed(this, PROBE_PERIOD_MS);
             }
-            main.postDelayed(this, PROBE_PERIOD_MS);
         }
     };
 
