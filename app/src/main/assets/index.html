@@ -7686,16 +7686,28 @@
       // 窗口尺寸变化时 onResize 重算；仅更新归位目标，不打扰当前自由视角/归位缓动。
       var homeFrac = 0; // 归位后模型水平占屏比例（调试）
       var HOME_TARGET_H = 0.43; // 横屏水平占屏目标系数（0.6 基础上再远 40%）
-      function getVisibleBounds(obj) {
+      // v2.3.0beta36 r6：相机取景用的「车身基准包围盒」——模型加载完、车门未动、adasPad 等动态辅助网格尚未
+      // 挂到 model 之前缓存一次，之后 getVisibleBounds(model) 恒返回这份缓存。
+      // 旧实现每次切分屏/开合门都用实时可见网格重算：frame() 首次 ensurePad() 会把 2 个车身长的蓝色地贴
+      // 「adasPad」加到 model 下且初始 visible=true，getVisibleBounds 把它一起框进去 → 包围盒 z 从 ±2.4m
+      // 变成 [-2.4,+12.2]m，中心被带到 z≈+4.9m、P7 距离由 4.7 变成 17.8 → 旋转中心偏移、车模飞出画面。
+      // 车门/车窗/轮毂动画及辅助网格也不应再影响镜头取景。
+      var camRefBox = new THREE.Box3();
+      var camRefReady = false;
+      function rawVisibleBounds(obj) {
         var box = new THREE.Box3();
         var tmp = new THREE.Box3();
         obj.traverse(function (o) {
-          if (o.isMesh && o.visible) {
+          if (o.isMesh && o.visible && !(o.userData && o.userData.camIgnore)) {
             tmp.setFromObject(o);
             box.union(tmp);
           }
         });
         return box;
+      }
+      function getVisibleBounds(obj) {
+        if (obj === model && camRefReady && !camRefBox.isEmpty()) return camRefBox.clone();
+        return rawVisibleBounds(obj);
       }
       var lastPortrait = null; // 上次宽高比状态（竖屏/横屏），用于实时检测切换
       function computeHomePose() {
@@ -7800,6 +7812,23 @@
         model.position.y = -groundBox.min.y;
         // 需求4：默认视角旋转180°（车头由右前改左前，匹配旧模型默认朝向）
         model.rotation.y = Math.PI;
+        // v2.3.0beta36 r6：缓存稳定车身基准盒（此时车门未动、adasPad 未添加；只统计可见车身网格并跳过 camIgnore 辅助件）
+        try {
+          model.updateMatrixWorld(true);
+          var _refB = rawVisibleBounds(model);
+          if (!_refB.isEmpty() && isFinite(_refB.min.x) && isFinite(_refB.max.x) && isFinite(_refB.min.z) && isFinite(_refB.max.z)) {
+            camRefBox.copy(_refB);
+            camRefReady = true;
+            var _rc = _refB.getCenter(new THREE.Vector3());
+            var _rs = _refB.getSize(new THREE.Vector3());
+            console.log('[CASE] carRef cached center=' + _rc.x.toFixed(2) + ',' + _rc.y.toFixed(2) + ',' + _rc.z.toFixed(2)
+              + ' size=' + _rs.x.toFixed(2) + 'x' + _rs.y.toFixed(2) + 'x' + _rs.z.toFixed(2)
+              + ' box=[' + _refB.min.x.toFixed(2) + ',' + _refB.min.y.toFixed(2) + ',' + _refB.min.z.toFixed(2)
+              + ' → ' + _refB.max.x.toFixed(2) + ',' + _refB.max.y.toFixed(2) + ',' + _refB.max.z.toFixed(2) + ']');
+          } else {
+            console.log('[CASE] carRef cache skipped: empty/invalid bounds');
+          }
+        } catch (eRef0) { console.log('[CASE] carRef cache fail ' + (eRef0 && eRef0.message)); }
         if (NATIVE) {
           // 阶段一：车模/天空/环境由原生 Filament 渲染，Three.js 侧隐藏模型并清空天空环境（画布透明叠加）
           model.visible = false;
@@ -7830,7 +7859,7 @@
         if (NATIVE && water) water.visible = false; // 原生模式下隐藏水面网格，避免遮挡 Filament 车模底部
         if (NATIVE) syncNativeCamera(); // v2.1：模型加载后把 Three.js 相机同步到原生初始视角（歌词 3D 精灵随车尾锚点环绕）
 
-        var box = new THREE.Box3().setFromObject(model);
+        var box = getVisibleBounds(model);   // beta36 r6：用缓存的稳定车身盒（不再用 setFromObject 把 adasPad 框进来）
         center = box.getCenter(new THREE.Vector3());
         var size = box.getSize(new THREE.Vector3());
         radius = Math.max(size.length() / 2, 0.5);
@@ -8148,7 +8177,7 @@
           }
           var mh = raycaster.intersectObject(model, true);
           if (!mh.length) return false;
-          var b = new THREE.Box3().setFromObject(model);
+          var b = getVisibleBounds(model);   // beta36 r6：稳定车身基准盒
           var sz = b.getSize(new THREE.Vector3());
           var p = mh[0].point;
           var xHalf = sz.x * 0.5, zHalf = sz.z * 0.5;
@@ -9831,7 +9860,7 @@
         function ensurePad() {
           if (padMesh) return true;
           if (typeof model === 'undefined' || !model || !model.isObject3D) return false;
-          var box = new THREE.Box3().setFromObject(model);
+          var box = getVisibleBounds(model);   // beta36 r6：车身基准盒（不受 adasPad/车门动画影响）
           if (!isFinite(box.min.y) || !isFinite(box.max.z)) return false;
           var pa = model.worldToLocal(box.min.clone());
           var pb = model.worldToLocal(box.max.clone());
@@ -9865,6 +9894,7 @@
           });
           padMesh = new THREE.Mesh(geo, padMat);
           padMesh.name = 'adasPad';
+          padMesh.userData.camIgnore = true;   // beta36 r6：动态地贴辅助件，不得参与相机取景包围盒
           padMesh.position.set((pa.x + pb.x) / 2, yTop, zHead - ll);   // 车头前方一个车身长，覆盖 [车头-2L, 车头]
           padMesh.renderOrder = 1;
           model.add(padMesh);
@@ -12513,7 +12543,7 @@
       function setLyricAngleDeg(deg) {
         lyricPendingAngleDeg = deg;
         if (!lyricSprite3D || !model) return; // model 未加载：暂存角度，待模型加载后应用
-        var b = new THREE.Box3().setFromObject(model);
+        var b = getVisibleBounds(model);   // beta36 r6：稳定车身基准盒（不受 adasPad/车门影响）
         var c = b.getCenter(new THREE.Vector3());
         var sz = b.getSize(new THREE.Vector3());
         var s = Math.max(sz.x, sz.z);
@@ -12569,7 +12599,7 @@
           lyricSprite3D.position.set(_fg.cx - _fg.R * _cosV * Math.sin(_angH), _fg.cy + _fg.R * Math.sin(_angV), _fg.cz - _fg.R * _cosV * Math.cos(_angH));
           return;
         }
-        var b = new THREE.Box3().setFromObject(model);
+        var b = getVisibleBounds(model);   // beta36 r6：稳定车身基准盒（不受 adasPad/车门影响）
         var c = b.getCenter(new THREE.Vector3());
         var sz = b.getSize(new THREE.Vector3());
         var s = Math.max(sz.x, sz.z);

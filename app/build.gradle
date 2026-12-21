@@ -103,7 +103,8 @@ android {
         // v2.3.0beta36 r3: NavSource 兜底线程增加启动预热（最多 8 次约 12s 轮询 logcat 历史，App 重启后立即补齐转向/剩余时间/到达时刻，不等下一分钟广播；之后仅静默 9s 才兜底）；versionCode 404
         // v2.3.0beta36 r4: 实测 P7 raw adb shell 不认单引号（grep -E 'a|b' 被当字面量 → 兜底/预热轮询恒空）；NavSource.poll 改为无引号 ERE（空格→`.`、`|`→`\|`）并恢复 execShell 直传（不再套 sh -c）；预热轮询从此能立即读回最近一条 updateNaviInfo/link left distance；versionCode 405
         // v2.3.0beta36 r5: 导航卡片背板恢复原版磨砂玻璃风格（::before 层 rgba(52,56,64,0.24)+blur(22px) saturate(150%)、无描边无投影、四边双向渐变淡出，z-index:-1 只虚化背板不糊正文）；去掉箭头蓝色底块，改为纯白矢量箭头（84% 图标块占比）；versionCode 406
-        versionCode 406
+        // v2.3.0beta36 r6: 修复切分屏/开关车门后镜头旋转中心偏移、车模飞出——根因：frame() 首次 ensurePad() 把 2 个车身长的蓝色地贴 adasPad 加到 model 下（初始 visible=true），getVisibleBounds(model) 用实时可见网格把地贴框进包围盒（z 从 ±2.4m 变成 [-2.4,+12.2]m，中心 z≈+4.9m），切分屏/开门等触发 computeAllCasePoses 重算后 P7 距离 4.7→17.8、目标点偏移；门/车窗/轮毂动画同样会扰动实时包围盒。修复：模型加载完、门未动、地贴未挂前缓存一次稳定车身基准盒 camRefBox（rawVisibleBounds 跳过 userData.camIgnore 辅助件），getVisibleBounds(model) 恒返回缓存；adasPad 标记 camIgnore；ensurePad/歌词摆位/轮毂点选改用缓存盒；versionCode 407
+        versionCode 407
         versionName "2.3.0beta36"
     }
 
