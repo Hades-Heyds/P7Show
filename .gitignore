@@ -1,0 +1,31 @@
+# Build & cache
+build/
+.gradle/
+app/build/
+.cxx/
+.kotlin/
+captures/
+
+# IDE
+.idea/
+*.iml
+
+# Local config
+local.properties
+
+# Backups & artifacts (local archive, not for push)
+backup/
+.handoff/backup/
+.backup/
+*.apk
+*.bak
+*.bak-*
+*.bak_*
+
+# Signing material (kept local only)
+*.keystore
+*.jks
+
+# OS
+Thumbs.db
+.DS_Store

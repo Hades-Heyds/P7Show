@@ -1,0 +1,141 @@
+{
+  "schema": 1,
+  "skill_version": "0.3.1",
+  "project": "P7Show",
+  "project_id": "pc_924d39f53575",
+  "root": "E:\\Projects\\P7Show_dev",
+  "mode": "pro",
+  "generated_at": "2026-12-18T04:02:05.434Z",
+  "last_updated": "2026-12-21T02:25:27.979584Z",
+  "phase": "开发中（已完成 9 项，未完成 1 项）",
+  "event_count": 76,
+  "open_count": 1,
+  "done_count": 9,
+  "open_tasks": [
+    {
+      "id": "T3",
+      "title": "实车联调验证SR链路",
+      "status": "blocked",
+      "priority": 2,
+      "next": "装P7Show_v2.3.0beta32.apk后按部署→拉起→收帧→渲染顺序验证；关注25s无帧提示、立即拉起重试、端口回退回写与还原",
+      "acceptance": "部署回读一致并拉起；25s内收到新鲜帧，无帧时ok=true/needReboot=true仅提示；30510不通时ok=true/launched=false可稍后立即拉起；接收端口回退后可回写sr/port；restore返回SRUNINST_OK/SRSTOP_DONE；切后台SR不断流",
+      "files": [],
+      "tests": [],
+      "updated_at": "2026-12-21T02:25:27.979584Z",
+      "blocked": {
+        "reason": "需要车机+仪表实车环境验证，本地仅完成静态审计与出包",
+        "waiting_on": "user"
+      }
+    }
+  ],
+  "last_session": {
+    "summary": "SR链路静态对齐车友SRViewer v1.10.115（FTP组合重试/逐件回读/拉起与帧新鲜度/端口回退回写/结果与UI），不改默认值与#paramPage；出包beta32(390)，待实车验证",
+    "next_suggested": "装 P7Show_v2.3.0beta32.apk 连车机验证 SR 部署/立即拉起/无帧提示/还原",
+    "open_count": 1,
+    "ts": "2026-12-21T02:25:27.979584Z"
+  },
+  "latest_context": {
+    "memo_id": "M22",
+    "topic": "SR链路静态对齐车友SRViewer v1.10.115(beta32)",
+    "background": "按车友SRViewer v1.10.115对齐P7Show SR部署链路（排除仪表开机自启），只做静态对齐与本地构建验证",
+    "goal": "对齐FTP登录/重试链、投送校验、拉起与收帧判定、收帧多端口回退/回写、结果字段与前端提示",
+    "decisions": "FTP组合重试+.wtest；12件逐件回读+SIZE>0；sr/port纯数字回读；srmon.on默认不写/删历史；拉起经execBackground失败3s重试；waitForFrames(25s)以frameAgeMs<6s判鲜，无帧ok=true仅提示；收帧端口回退7000/7001/7002并异步回写sr/port；frameAgeMs要求sFrameCount>0；ok=v.ok；不投srbootinstall.sh、不改#paramPage与默认值",
+    "next_steps": "笔记本连车机装P7Show_v2.3.0beta32.apk，验证部署→拉起→收帧→渲染、无帧提示/立即拉起、端口回退与还原",
+    "provenance": "agent-authored",
+    "needs_confirmation": false,
+    "confirmed": true,
+    "ts": "2026-12-21T02:25:27.979584Z"
+  },
+  "decisions": [
+    {
+      "id": "D8",
+      "text": "常驻流与轮询字段对齐采用双保险：投送时PAT从AdbClient.GREP_PAT注入(结构一致)+常驻流缺关键字段时…",
+      "scope": "project",
+      "task_id": null,
+      "reason": "仅靠两份手工表容易漂移；仅靠固定PAT无法覆盖dumpsys全量解析才有的字段",
+      "ts": "2026-12-18T03:18:37.510Z"
+    },
+    {
+      "id": "D9",
+      "text": "设置页字号/元素统一以--u为基准(--u=七分屏1vw的CSS px，JS按screen.width/dpr*0.7…",
+      "scope": "project",
+      "task_id": null,
+      "reason": "vw随分屏视口宽度变化导致三分屏偏小全屏偏大；vh类元素已天然一致，抽屉是主要不一致来源",
+      "ts": "2026-12-18T03:32:12.140Z"
+    },
+    {
+      "id": "D10",
+      "text": "倒影相机与天空旋转统一口径：主相机setViewOffset时reflectCam同步同一view偏移；天空球rota…",
+      "scope": "project",
+      "task_id": null,
+      "reason": "倒影相机不跟view偏移会相对车身错位；旋转角不unwrap会在0/360折返时整圈倒转",
+      "ts": "2026-12-18T03:45:26.713Z"
+    },
+    {
+      "id": "D11",
+      "text": "车辆状态页只展示数据与胎压数字，不再自动切TPMS俯视机位(keepView=true)；原applyTpmsTopV…",
+      "scope": "project",
+      "task_id": null,
+      "reason": "点击车辆状态把镜头拉到车后45°影响正常观看，用户要求镜头保持不动",
+      "ts": "2026-12-18T03:49:07.652Z"
+    },
+    {
+      "id": "D12",
+      "text": "设置页信息架构：常用开关(朝向旋转/时间同步/浮窗/D档地图/恢复视角)留首页；车辆自定义/界面元素/预览/仪表链路/…",
+      "scope": "project",
+      "task_id": null,
+      "reason": "用户反馈原抽屉与子页难看、层级过深、预览与自定义混杂",
+      "ts": "2026-12-18T04:02:04.950Z"
+    }
+  ],
+  "constraints": [
+    {
+      "id": "C1",
+      "text": "R4：仪表侧严禁任何SR开机自启，不写rc.local/p7boot.sh，不投送不执行srbootinstall.s…",
+      "severity": "hard"
+    },
+    {
+      "id": "C2",
+      "text": "R2：SR链路与地图链路开关/短命令(s1/t1 vs s2/t2)必须互相独立，不得联动",
+      "severity": "hard"
+    },
+    {
+      "id": "C3",
+      "text": "30510通道串行单连接：短命令<=40字节、禁;&&串联/循环/sleep、间隔>=3s、读超时12s、每次新建So…",
+      "severity": "hard"
+    },
+    {
+      "id": "C4",
+      "text": "build.gradle版本迭代注释与index.html版本标记只追加不删改；零第三方依赖禁YYB",
+      "severity": "hard"
+    }
+  ],
+  "key_files": [
+    "app/src/main/assets/index.html",
+    "app/build.gradle"
+  ],
+  "digest": {
+    "changed_files": [],
+    "unrecorded_files": [],
+    "test_stale": [],
+    "watch_dirty": false
+  },
+  "budget": {
+    "bootstrap_tokens": 150,
+    "brief_tokens": 300,
+    "show_tokens": 200,
+    "report_lines": 120,
+    "report_readme_lines": 12,
+    "state_bytes": 6144,
+    "event_tokens": 250,
+    "boot_tokens": 300,
+    "context_tokens": 240,
+    "startup_tokens": 800,
+    "no_ledger_tokens": 150
+  },
+  "token_estimate": {
+    "brief": 221,
+    "report": 1448,
+    "state": 1470
+  }
+}
