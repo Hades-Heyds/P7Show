@@ -1854,6 +1854,9 @@
       0 0 0.22em rgba(52,56,64,0.9),
       0 0.07em 0.16em rgba(32,36,44,0.8);
   }
+  /* beta36 r10：电量条空槽底色——上方基础规则 #rangeBar 的 background 在 WebView CSSOM 中未生效（计算值为 transparent），
+     这里用 body #rangeBar 更高优先级重新声明，已消耗部分（绿色 #rangeBarFill）之外的槽位显示半透明底槽 */
+  body #rangeBar { background-color: rgba(255,255,255,0.22); }
   body.sky-daylight #rangeBar { background: rgba(0,0,0,0.12); }
   body.sky-daylight #status { color: rgba(115,115,115,0.85); text-shadow: none; }
   body.sky-daylight #songTitle { color: rgba(115,115,115,0.85); text-shadow: none; }
@@ -14203,7 +14206,9 @@
         var rangeMain = document.getElementById('rangeMain');
         if (rangeMain) rangeMain.style.gap = vwPx(0.9 * rk * rScale) + 'px';
         var rangeBar = document.getElementById('rangeBar');
-        if (rangeBar) { rangeBar.style.width = vwPx(22.5 * rk * rScale) + 'px'; rangeBar.style.height = vwPx(0.65 * rk * rScale) + 'px'; rangeBar.style.borderRadius = vwPx(0.325 * rk * rScale) + 'px'; }
+        window.__p7RangeBarBaseW = vwPx(22.5 * rk * rScale);   // beta36 r10：电量条默认宽度（三分屏 280px），供导航卡片居中对齐函数使用
+        if (rangeBar) { rangeBar.style.width = window.__p7RangeBarBaseW + 'px'; rangeBar.style.height = vwPx(0.65 * rk * rScale) + 'px'; rangeBar.style.borderRadius = vwPx(0.325 * rk * rScale) + 'px'; }
+        if (window.__p7AlignRangeBar) { try { window.__p7AlignRangeBar(); } catch (eAl) { /* 导航模块未就绪时由 layout() 兜底 */ } }
         // beta42：快捷入口（上：设置 / 下：车辆状态）右上角竖列——尺寸（正方形 7vh）/字号/间距仍交由 CSS 的 vh 基准，
         //   这里只负责垂直定位：整列顶部与左上「自定义名称」#rangeName 顶部水平对齐（设置按钮位置不变，车辆状态自动落到其下方）；
         //   #rangeName 所在 #rangeModule 的 top 已叠加状态栏偏移 sbCss，故天然不越界状态栏，另加一道安全阈值兜底。
@@ -20461,7 +20466,38 @@
         el.card.style.height = nh + 'px';
         el.card.style.setProperty('--nh', nh + 'px');
         fitNavMeta();
+        alignRangeBar();
       }
+      /* beta36 r10：三分屏电量条与导航卡片居中对齐——空槽底槽显示后整条电量条（已用+空槽）才是完整长度：
+         宽度不超过卡片内宽（左右各留 5% 卡片宽做边距），并通过平移 #rangeModule 让电量条水平中心 = 导航卡片中心；
+         非三分屏或卡片未显示时恢复默认宽度/原位（由 applyStatusBarSafeArea 重算基准宽度）。 */
+      function alignRangeBar() {
+        var bar = document.getElementById('rangeBar');
+        var mod = document.getElementById('rangeModule');
+        var card = el.card || document.getElementById('navCard');
+        if (!bar || !mod) return;
+        var baseW = Number(window.__p7RangeBarBaseW || 0) || 280;
+        var is13 = !!(document.body && document.body.classList.contains('split-13'));
+        var cardOn = !!(is13 && card && document.body.classList.contains('nav-card-on'));
+        var cr = cardOn ? card.getBoundingClientRect() : null;
+        if (!cr || !(cr.width > 40) || !(cr.height > 8)) cardOn = false;
+        var targetW = baseW, dx = 0;
+        if (cardOn) {
+          var pad = Math.max(10, Math.round(cr.width * 0.05));
+          var maxW = Math.max(100, Math.floor(cr.width - pad * 2));
+          targetW = Math.min(baseW, maxW);
+          var baseLeft = parseFloat(mod.style.left);
+          if (!isFinite(baseLeft)) baseLeft = mod.getBoundingClientRect().left;
+          var cardCx = cr.left + cr.width / 2;
+          dx = cardCx - targetW / 2 - baseLeft;
+          var minLeft = Math.max(4, cr.left + pad);
+          if (baseLeft + dx < minLeft) dx = minLeft - baseLeft;
+        }
+        var wStr = targetW.toFixed(2) + 'px';
+        if (bar.style.width !== wStr) bar.style.width = wStr;
+        mod.style.transform = (cardOn && Math.abs(dx) > 0.3) ? ('translateX(' + dx.toFixed(2) + 'px)') : '';
+      }
+      window.__p7AlignRangeBar = alignRangeBar;
       /* beta36 r8：底部三项小字两级自适应——放不下先切 metaCompact 紧凑排版（三分屏窗宽 275px 时字号仍可保持 ~18.6px），
          仍溢出再按实际 scrollWidth 等比微缩，保证「剩余时间/距离/到达里程」尽量大且永远不溢出、不挤到主行。 */
       function fitNavMeta() {
