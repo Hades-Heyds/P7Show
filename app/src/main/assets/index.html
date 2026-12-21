@@ -273,21 +273,29 @@
   #navCard {
     --nh: 150px;
     position: fixed; left: 0; top: 0; z-index: 8; display: none; box-sizing: border-box;
-    border-radius: calc(var(--nh) * 0.155);
+    border-radius: 1.5vh;
     overflow: hidden; color: #ffffff;
     font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
     line-height: 1.12;
-    background: linear-gradient(138deg, rgba(74, 86, 108, 0.62) 0%, rgba(44, 53, 72, 0.52) 46%, rgba(26, 32, 48, 0.50) 100%);
-    -webkit-backdrop-filter: blur(26px) saturate(155%);
-    backdrop-filter: blur(26px) saturate(155%);
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    box-shadow: 0 calc(var(--nh) * 0.055) calc(var(--nh) * 0.17) rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    background: transparent;
+    border: none;
+    box-shadow: none;
     padding: calc(var(--nh) * 0.075) calc(var(--nh) * 0.155) calc(var(--nh) * 0.075) calc(var(--nh) * 0.155);
     pointer-events: none; -webkit-user-select: none; user-select: none;
   }
+  /* beta36 r5：背板恢复原版磨砂玻璃风格（rgba(52,56,64,0.24) + blur(22px) saturate(150%)、无描边无投影、
+     四边双向渐变淡出）；放在 ::before 上只虚化背板，正文不再被 mask 削淡。 */
   #navCard::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: radial-gradient(120% 95% at 0% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0) 58%);
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: rgba(52, 56, 64, 0.24);
+    -webkit-backdrop-filter: blur(22px) saturate(150%);
+    backdrop-filter: blur(22px) saturate(150%);
+    -webkit-mask-image: linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(to right, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%),
+      linear-gradient(to bottom, rgba(0,0,0,0) 0%, rgba(0,0,0,1) 14%, rgba(0,0,0,1) 86%, rgba(0,0,0,0) 100%);
+    mask-composite: intersect;
   }
   body.nav-card-on #navCard { display: flex; flex-direction: column; justify-content: space-between; }
   body.nav-card-on #clock { visibility: hidden; }
@@ -295,14 +303,15 @@
   #navCard #navMain { position: relative; display: flex; align-items: center; gap: calc(var(--nh) * 0.10); min-width: 0; }
   #navCard #navIconWrap {
     flex: 0 0 auto; width: calc(var(--nh) * 0.60); height: calc(var(--nh) * 0.60);
-    border-radius: calc(var(--nh) * 0.185);
+    border-radius: 0;
     display: flex; align-items: center; justify-content: center;
-    background: linear-gradient(150deg, rgba(88, 160, 255, 0.78) 0%, rgba(46, 104, 220, 0.52) 55%, rgba(28, 72, 176, 0.42) 100%);
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    box-shadow: 0 calc(var(--nh) * 0.03) calc(var(--nh) * 0.085) rgba(8, 24, 70, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+    background: none;
+    border: none;
+    box-shadow: none;
   }
-  #navCard #navArw { display: flex; align-items: center; justify-content: center; width: 68%; height: 68%; color: #ffffff; line-height: 1; }
-  #navCard #navArw svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 2px rgba(8, 24, 70, 0.40)); }
+  /* beta36 r5：去掉蓝色底块，箭头直接以白色矢量图标呈现 */
+  #navCard #navArw { display: flex; align-items: center; justify-content: center; width: 84%; height: 84%; color: #ffffff; line-height: 1; }
+  #navCard #navArw svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.35)); }
   #navCard #navArw svg.arwIn { animation: arwIn .24s ease-out; }
   #navCard #navMainTxt { display: flex; flex-direction: column; justify-content: center; min-width: 0; flex: 1 1 auto; }
   #navCard #navDistRow { display: flex; align-items: baseline; gap: calc(var(--nh) * 0.018); min-width: 0; }
@@ -331,7 +340,8 @@
   #navCard #navBarFill { height: 100%; width: 0%; border-radius: 0 999px 999px 0; background: linear-gradient(90deg, #34d399 0%, #60a5fa 100%); transition: width 0.9s linear; }
   #navCard #navBarDot { display: none; }
   @keyframes arwIn { from { opacity: .18; transform: scale(.78); } to { opacity: 1; transform: scale(1); } }
-  body.sky-daylight #navCard { background: linear-gradient(138deg, rgba(60, 70, 90, 0.74) 0%, rgba(38, 46, 64, 0.66) 46%, rgba(26, 32, 48, 0.62) 100%); color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.30); }
+  body.sky-daylight #navCard { color: #ffffff; text-shadow: 0 0 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.45); }
+  body.sky-daylight #navCard::before { background: rgba(52, 56, 64, 0.24); }
 
 /* ===== v2.2.25-beta41：车道指引独立浮窗（改用参考图二样式的实心图标）=====
      背景/磨砂/圆角沿用原卡片背板样式；数量按导航实际指引条数渲染，无指引时整块隐藏、不留空位。
