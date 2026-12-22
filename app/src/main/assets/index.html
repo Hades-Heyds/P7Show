@@ -16904,7 +16904,9 @@
         function buildMockFrame(nowMs) {
           var s = nowMs / 1000;
           var laneC = Math.sin(s * 0.18) * 0.45;                 // 车道中心横向漂移(m)
-          var curv = 0.00055 * Math.sin(s * 0.11);               // 曲率(1/m)
+          // beta36 r13：道路曲率变化（1/m）——原 0.00055·sin(0.11s) 太缓几乎看不出弯；改为快慢双频叠加并加大幅度（最大约 ±0.0016），
+          //   车道线二次项 coeff[2]=curv/1000、lane.curvature 与车头光毯 readRoadCurvQ 同源，二者同步弯曲
+          var curv = 0.0012 * Math.sin(s * 0.32) + 0.0004 * Math.sin(s * 0.11);               // 曲率(1/m)
           var slope = Math.sin(s * 0.07) * 0.006;                // 航向偏角(dy/dx)
           function coeffOf(offsetM) {
             return [(offsetM + laneC) * 1000, slope, curv / 1000, 0];
