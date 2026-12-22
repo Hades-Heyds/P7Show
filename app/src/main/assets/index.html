@@ -9966,6 +9966,7 @@
         // ---------- beta36 r14：ACC 圆形地面光圈 ----------
         // 以车模中心为圆心、半径约一个车身长的水平圆环：r≈0.8R 处为边缘渐变的亮环（高斯带）+ 圆内淡填充光晕，
         // 最外缘平滑淡出到 0；配色与光毯一致（uColorA 0x2f7bff → uColorB 0x12306b），AdditiveBlending 叠加在地面。
+        // beta36 r15：叠加由圆心向外扩散的动态波纹（uT 驱动，相位 r*2.6 - t*0.95，在亮环内侧收束），最外圈界限保持现在的 4.63m 不变。
         // 生效规则：ACC → 仅光圈；LCC/NGP → 光圈 + 光毯；无辅助驾驶 → 都关闭。
         function ensureRing() {
           if (ringMesh) return true;
@@ -9984,16 +9985,19 @@
             transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
             uniforms: {
               uK: { value: 0 },
+              uT: { value: 0 },                                // beta36 r15：动态波纹时间（秒）
               uColorA: { value: new THREE.Color(0x2f7bff) },   // 中心亮蓝
               uColorB: { value: new THREE.Color(0x12306b) }    // 外缘深蓝
             },
             vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-            fragmentShader: 'varying vec2 vUv;uniform float uK;uniform vec3 uColorA;uniform vec3 uColorB;'
+            fragmentShader: 'varying vec2 vUv;uniform float uK;uniform float uT;uniform vec3 uColorA;uniform vec3 uColorB;'
               + 'void main(){vec2 d=vUv-0.5;float r=clamp(length(d)*2.0,0.0,1.0);'
               + 'float band=exp(-pow((r-0.80)/0.15,2.0));'     // r≈0.8R 处亮环（边缘发光的圆环）
               + 'float fill=0.14*pow(1.0-r,1.6);'              // 圆内很淡的填充光晕（类似光毯质感）
-              + 'float e=1.0-smoothstep(0.90,1.0,r);'          // 最外缘平滑淡出到 0
-              + 'float a=(band*0.72+fill)*e;'
+              + 'float ripple=pow(0.5+0.5*sin(6.2831853*(r*2.6-uT*0.95)),3.0);'   // 从圆心向外扩散的波纹（相位 r*2.6 - t*0.95）
+              + 'float env=smoothstep(0.0,0.22,r)*(1.0-smoothstep(0.86,0.97,r));' // 波纹从圆心渐起、在亮环内侧收束
+              + 'float e=1.0-smoothstep(0.90,1.0,r);'          // 最外缘（当前半径 4.63m 界限）平滑淡出到 0
+              + 'float a=(band*0.60+fill+ripple*0.62*env)*e;'
               + 'vec3 c=mix(uColorA,uColorB,clamp(r*1.05,0.0,1.0));gl_FragColor=vec4(c,a*uK);}'
           });
           ringMesh = new THREE.Mesh(geo, ringMat);
@@ -10028,6 +10032,7 @@
             }
           }
           if (ensureRing() && ringMat) {
+            ringMat.uniforms.uT.value = (now * 0.001) % 1000;   // beta36 r15：驱动由圆心向外的动态波纹
             if (ringK !== ringT) {
               ringK += (ringT - ringK) * Math.min(1, dt / PAD_FADE_MS);
               if (Math.abs(ringT - ringK) < 0.01) ringK = ringT;
@@ -16914,10 +16919,10 @@
           if (previewSrOn && source !== 'mock') previewSrOn = false;
           try { paintPreviewSrBtn(); } catch (ePB) {}
         }
-        // 恢复上次选择（默认 mock：无仪表环境下的演示兜底）
-        try {
-          if (localStorage.getItem('p7.sr.source') === 'mock') source = 'mock';
-        } catch (e) {}
+        // beta36 r15：启动时固定为 external 数据源（mock 唯一入口是预览页「SR 预览」开关）；
+        //   避免在 mock 预览开启状态下退出/重装 App 后仍恢复 mock，导致持续丢弃真实仪表帧且光毯/光圈在未预览时常驻
+        source = 'external';
+        try { localStorage.setItem('p7.sr.source', 'external'); } catch (e) {}
 
         // ===================== 帧摄入（数据源无关） =====================
         function ingest(input) {
