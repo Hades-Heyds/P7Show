@@ -3510,6 +3510,12 @@
           <div class="drawerGroupTitle">场景预览</div>
           <div id="drawerSceneWrap"></div>
         </div>
+        <!-- beta36 r12：预览页新增 SR 预览开关——开启即切 mock 数据源并打开 SR 图层（含 LCC 激活态，可预览地面光毯） -->
+        <div class="drawerGroup">
+          <div class="drawerGroupTitle">SR 预览</div>
+          <button id="previewSrMockBtn" class="skyBtn" type="button">SR 预览（mock 数据）：关</button>
+          <div id="previewSrMockHint" style="margin-top:calc(var(--u)*0.45);font-size:calc(var(--u)*0.78);line-height:1.35;opacity:0.66;">开启后切换到 mock 数据源并打开 SR 图层，模拟 LCC 激活，可预览车头地面光毯、车道线与目标</div>
+        </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">灯光预览</div>
           <button id="drawerLightSwitchBtn" class="skyBtn" type="button">车灯开关：开</button>
@@ -9795,8 +9801,17 @@
           while ((m = re.exec(text))) out[m[1]] = parseInt(m[2], 10);
           return out;
         }
+        function srMockSource() {
+          try { var s = window.__SR; return !!(s && typeof s.getSource === 'function' && s.getSource() === 'mock'); } catch (e) { return false; }
+        }
         function pollAdas() {
         // v2.3.0-ad2：数据源改为等价桥（LccSource：dumpsys car_service + grep lastEvent，6 s 一轮）
+        // beta36 r12：mock 预览数据源下给出 LCC 激活态（XPILOT_ST=4 / ACC_ST=3），驱动 HUD 与车头地面光毯
+        if (srMockSource()) {
+          st.xp = 4; st.acc = 3; st.lcc = null; st.avail = true; st.on = true; st.err = '';
+          paintHud();
+          return;
+        }
         var b = window.AndroidLccBridge;
         if (!b || typeof b.getAdas !== 'function') { st.avail = false; st.on = false; st.err = '智驾桥未就绪'; paintHud(); return; }
         var raw = null;
@@ -9866,7 +9881,11 @@
           spdLast = v;
         }
 
-        // ---------- 车头前方蓝色渐变地贴（宽度=车模宽、长度=2 个车身长） ----------
+        // ---------- 车头前方蓝色渐变地贴（宽度=车模宽；长度：向前 20 个车身长 + 向后到车尾） ----------
+        // beta36 r12：① 向前长度 ×10（原 2 个车身长 → 20 个车身长 ≈97.6m）；② 后端延伸到车模尾部 zTail；
+        //   ③ 顶点着色器按道路曲率弯曲：s = zHead - z（车头前为正），p.x -= uCurvQ·s²
+        //   （uCurvQ 为 SR 车道线多项式二次项系数，与车道线弯曲同源）；uv.y=0 在车尾端（最浓）→ uv.y=1 在远端（淡出）。
+        var PAD_FWD_MULT = 20;   // beta36 r12：向前 2 个车身长 × 10
         function ensurePad() {
           if (padMesh) return true;
           if (typeof model === 'undefined' || !model || !model.isObject3D) return false;
@@ -9876,40 +9895,63 @@
           var pb = model.worldToLocal(box.max.clone());
           var lw = Math.max(0.6, Math.abs(pb.x - pa.x));
           var ll = Math.max(1.8, Math.abs(pb.z - pa.z));
-          // beta28：三个方向/高度 bug 一次修正（此前光毯悬在车顶、拖在车尾后方、远端浓近端淡）：
-          //   ① 高度：车模 rotation.y=π 已把局部 -z 转向世界车头；地面 = 局部最低点 pa/pb 的 min.y（车底），
-          //      不是 max.y（车顶）。贴地取 min.y + 0.02 避开水面/阴影共面闪烁。
-          //   ② 车头：局部坐标里车头在 -z（model.rotation.y=π，世界 +z 车头 → 局部 -z），
-          //      故 zHead = min(pa.z,pb.z)，不是 max。
-          //   ③ 位置：光毯从车头向前延伸 2 个车身长，覆盖 [zHead-2L, zHead]，中心 = zHead - ll。
-          //      plane 旋转后 uv.y=1 在 -z 端（远端）、uv.y=0 在 +z 端（近车头）；
-          //      shader a=pow(1-t,1.6) 使近车头端最浓、远端最淡——与原注释意图一致，无需改 shader。
           var yTop = Math.min(pa.y, pb.y) + 0.02;   // 地面高度（车底），贴地
           var zHead = Math.min(pa.z, pb.z);          // 车头局部 z（rotation.y=π 后为 -z）
-          var geo = new THREE.PlaneGeometry(lw, ll * 2, 1, 1);
+          var zTail = Math.max(pa.z, pb.z);          // 车尾局部 z（+z）
+          var fwdLen = ll * PAD_FWD_MULT;            // 向前 20 个车身长
+          var zFar = zHead - fwdLen;                 // 远端局部 z
+          var totalLen = zTail - zFar;               // 车尾→远端总长（≈21 个车身长）
+          var segs = Math.max(64, Math.round(totalLen / 1.0));
+          var geo = new THREE.PlaneGeometry(lw, totalLen, 1, segs);
           geo.rotateX(-Math.PI / 2);
           padMat = new THREE.ShaderMaterial({
             transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
             uniforms: {
               uK: { value: 0 },
+              uZHead: { value: zHead },
+              uCurvQ: { value: 0 },
               uColorA: { value: new THREE.Color(0x2f7bff) },   // 车头端亮蓝
               uColorB: { value: new THREE.Color(0x12306b) }    // 远端深蓝
             },
-            vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+            vertexShader: 'varying vec2 vUv;uniform float uZHead;uniform float uCurvQ;'
+              + 'void main(){vUv=uv;vec3 p=position;float s=uZHead-p.z;if(s>0.0){p.x-=uCurvQ*s*s;}'
+              + 'gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}',
             fragmentShader: 'varying vec2 vUv;uniform float uK;uniform vec3 uColorA;uniform vec3 uColorB;'
               + 'void main(){float t=clamp(vUv.y,0.0,1.0);'
-              + 'float a=pow(1.0-t,1.6)*0.55;'                    // 近车头浓、远端淡
+              + 'float a=pow(1.0-t,1.6)*0.55;'                    // 近车尾/车身端浓、远端淡
               + 'float e=smoothstep(0.0,0.06,t)*smoothstep(1.0,0.90,t);'
               + 'vec3 c=mix(uColorA,uColorB,t);gl_FragColor=vec4(c,a*e*uK);}'
           });
           padMesh = new THREE.Mesh(geo, padMat);
           padMesh.name = 'adasPad';
           padMesh.userData.camIgnore = true;   // beta36 r6：动态地贴辅助件，不得参与相机取景包围盒
-          padMesh.position.set((pa.x + pb.x) / 2, yTop, zHead - ll);   // 车头前方一个车身长，覆盖 [车头-2L, 车头]
+          padMesh.position.set((pa.x + pb.x) / 2, yTop, (zFar + zTail) / 2);
+          padMesh.frustumCulled = false;       // beta36 r12：顶点弯曲可能超出原始包围球，关闭视锥剔除
           padMesh.renderOrder = 1;
           model.add(padMesh);
           return true;
         }
+        // beta36 r12：读取当前 SR 帧的道路曲率二次项系数 q（y_m = q·s²，与 SR 3D 车道线弯曲同源）
+        function readRoadCurvQ() {
+          try {
+            var sr = window.__SR;
+            var fr = (sr && typeof sr.frame === 'function') ? sr.frame() : null;
+            var ln = fr && fr.lane;
+            if (!ln) return 0;
+            if (ln.lines && ln.lines.length) {
+              for (var i = 0; i < ln.lines.length; i++) {
+                var L = ln.lines[i];
+                if (!L || !L.coeff || L.coeff.length < 3) continue;
+                var c2 = Number(L.coeff[2]);
+                if (isFinite(c2) && c2 !== 0) return c2 * 1000;   // y_m = coeff[2]·(1000s)²/1000 = coeff[2]·1000·s²
+              }
+            }
+            var cv = Number(ln.curvature);
+            if (isFinite(cv)) return cv / 2;                     // 车道曲率 CV = 2q
+          } catch (e) {}
+          return 0;
+        }
+        var padCurvQ = 0;
 
         // ---------- 每帧：地贴淡入淡出 + 场景旋转 ----------
         function frame() {
@@ -9917,7 +9959,12 @@
           var dt = padLastT ? Math.min(80, now - padLastT) : 16;
           padLastT = now;
           padT = st.on ? 1 : 0;
+          // beta36 r12：光毯跟随道路曲率弯曲（曲率系数平滑过渡，避免帧抖动/换道瞬跳）
+          var qT = readRoadCurvQ();
+          if (qT > 0.02) qT = 0.02; else if (qT < -0.02) qT = -0.02;
+          padCurvQ += (qT - padCurvQ) * Math.min(1, dt / 220);
           if (ensurePad() && padMat) {
+            padMat.uniforms.uCurvQ.value = padCurvQ;
             if (padK !== padT) {
               padK += (padT - padK) * Math.min(1, dt / PAD_FADE_MS);
               if (Math.abs(padT - padK) < 0.01) padK = padT;
@@ -16800,6 +16847,9 @@
           }
           updateSrcBtn();
           updateHud();
+          // beta36 r12：同步预览页 SR 预览开关状态（外部切回 external / 自动回退时按钮跟着复位）
+          if (previewSrOn && source !== 'mock') previewSrOn = false;
+          try { paintPreviewSrBtn(); } catch (ePB) {}
         }
         // 恢复上次选择（默认 mock：无仪表环境下的演示兜底）
         try {
@@ -16947,7 +16997,7 @@
             traffic: { limit_speed: 80, forbid: 0, warn: 0, light_state: 1 },
             speed: { limit: 80 },
             camera: {},
-            adas: { pilot_state: 2, ngp_light: 0 },
+            adas: { pilot_state: 4, ngp_light: 0 },   // beta36 r12：mock 演示 LCC 激活态（>=3 视为 LCC），便于预览辅助驾驶 HUD 与地面光毯
             errors: []
           };
         }
@@ -16977,6 +17027,38 @@
             var et = eb.querySelector('span');
             if (et) et.textContent = 'SR ' + (isOpen ? '开' : '关');
           }
+          try { paintPreviewSrBtn(); } catch (ePB) {}
+        }
+        // beta36 r12：预览页「SR 预览」开关——开启即切 mock 数据源 + 打开 SR 图层；关闭时恢复原数据源（默认 external）
+        var previewSrOn = false;
+        var previewSrPrevSource = 'external';
+        function paintPreviewSrBtn() {
+          var pb = document.getElementById('previewSrMockBtn');
+          if (!pb) return;
+          var on = !!(previewSrOn && isOpen && source === 'mock');
+          pb.textContent = 'SR 预览（mock 数据）：' + (on ? '开' : '关');
+          pb.classList.toggle('on', on);
+          pb.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+        function setPreviewSr(on) {
+          on = !!on;
+          if (on) {
+            previewSrPrevSource = (source === 'mock') ? 'external' : source;
+            previewSrOn = true;
+            source = 'mock';
+            if (typeof laneHistReset === 'function') laneHistReset();
+            srApplySource();
+            if (!isOpen) openSR();
+          } else {
+            previewSrOn = false;
+            if (isOpen) closeSR();
+            if (source === 'mock') {
+              source = (previewSrPrevSource === 'mock') ? 'external' : (previewSrPrevSource || 'external');
+              try { srApplySource(); } catch (ePS) { console.warn('[SR] preview restore source fail ' + ePS); }
+            }
+          }
+          paintPreviewSrBtn();
+          console.log('[SR] preview mock ' + (on ? 'ON' : 'OFF') + ' source=' + source + ' open=' + isOpen);
         }
         function openSR() {
           if (isOpen) return;
@@ -16997,6 +17079,14 @@
           frames = 0; fpsCount = 0; fpsT0 = 0; fpsVal = 0;
           lastFrameTs = 0; lastSeenFrames = -1; lastAppliedFrame = null;
           fadeMul = 1;
+          // beta36 r12：若当前处于预览页 mock 预览，关闭 SR 时一并退出 mock 并恢复原数据源（默认 external）
+          if (previewSrOn) {
+            previewSrOn = false;
+            if (source === 'mock') {
+              source = (previewSrPrevSource === 'mock') ? 'external' : (previewSrPrevSource || 'external');
+              try { srApplySource(); } catch (ePS2) { console.warn('[SR] close restore source fail ' + ePS2); }
+            }
+          }
           updateSRBtn();
           console.log('[SR] close, layer=3d');
         }
@@ -17422,6 +17512,16 @@
             console.log('[SR] source -> ' + source);
           });
         }
+        // beta36 r12：预览页「SR 预览」按钮 —— 开后切 mock 数据源并显示 SR；关后恢复 external
+        var previewSrMockBtn = document.getElementById('previewSrMockBtn');
+        if (previewSrMockBtn) {
+          previewSrMockBtn.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            if (ev && ev.stopPropagation) ev.stopPropagation();
+            setPreviewSr(!(previewSrOn && isOpen && source === 'mock'));
+          });
+        }
+        paintPreviewSrBtn();
         // ================= v2.2.6-beta7：仪表部署 UI（一键部署 / 强制重装 + 状态行） =================
         // 说明：deploy 走原生 SrBridge → FtpSrDeployer（FTP 通道 172.20.1.40:2221：目录就绪/可写探测/6 脚本投送校验/p7boot 自启判定），仪表无运行时执行通道，脚本落盘后需断电重启仪表一次由 p7boot.sh 拉起；
         //      状态由 status() 的 deploy_running / deploy_result 提供，点击后每 600ms 轮询刷新提示行。
@@ -19428,6 +19528,7 @@
           close: closeSR,
           toggle: toggleSR,
           isOpen: function () { return isOpen; },
+          getSource: function () { return source; },
           ingest: ingest,
           setSource: function (m) {
             source = (m === 'external') ? 'external' : 'mock';
