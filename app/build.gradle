@@ -111,7 +111,8 @@ android {
         // v2.3.0beta36 r11: 抽屉页面内容上移——applyStatusBarSafeArea 中 #drawer 的 paddingTop 由 vwPx(4)+sbCss（三分屏 83.0+105.6=188.5 CSS px，品牌行距状态栏约 75 物理 px）收紧为 sbCss+vwPx(0.75)（121.1 CSS px，品牌行在状态栏下方约 14 物理 px），仅保留顶栏（状态栏）所需空隙 + 小间距；关闭按钮 top=sbCss+vwPx(2.4) 不变，收紧后恰好与上移后的标题行对齐；设置/自定义/仪表链路/车辆状态等所有抽屉页共用 drawerBrand/drawerTitle/drawerScroll，统一上移；versionCode 414
         // v2.3.0beta36 r12: ①预览抽屉新增「SR 预览」开关（#previewSrMockBtn）：开启即切 mock 数据源并打开 SR 图层，关闭/关闭 SR 时恢复原数据源（默认 external）；②mock 帧 adas.pilot_state 2→4（LCC），pollAdas 在 mock 数据源下直接给出 LCC 激活态（XPILOT_ST=4/ACC_ST=3）驱动 HUD 与地面光毯；③车头地面光毯 adasPad 重做：向前长度 2 车身长×10=20 车身长（≈97.6m）、后端延伸到车尾 zTail（总长≈21 车身长），PlaneGeometry 分段 1m + 顶点着色器按道路曲率二次项 uCurvQ 弯曲（p.x -= uCurvQ·s²，曲率取自 SR 帧车道线 coeff[2] 与车道弯曲同源，平滑过渡，frustumCulled=false），uv.y=0 在车尾端最浓、远端淡出；versionCode 415
         // v2.3.0beta36 r13: mock 数据车道曲率变化增强——buildMockFrame 中 curv 由 0.00055·sin(0.11s) 改为 0.0012·sin(0.32s)+0.0004·sin(0.11s)（最大约 ±0.0016 1/m，快慢双频 S 弯数秒一换向），车道线 coeff[2]=curv/1000、lane.curvature 与车头光毯 readRoadCurvQ 同源同步弯曲，预览时车道线和光毯都能看出明显曲率变化；versionCode 416
-        versionCode 416
+        // v2.3.0beta36 r14: ①修复光毯弯曲不生效——顶点着色器 position 为网格局部坐标（原点在网格中心 zCenter），原 uZHead 误传车模局部 zHead 导致 s=zHead-p.z 零点错位（只在远端一半弯曲且幅度错）；改为传 zHead-zCenter，s 为真实车头前向距离（0 车头~97.6 远端），mock 与实车 external 帧（均经 readRoadCurvQ 读 lane coeff[2]/curvature）同路径生效；②新增 ACC 圆形光圈 accRing（CircleGeometry 半径 max(0.95L,2W)≈4.63m，以车模中心为圆心，r≈0.8R 高斯亮环 exp(-((r-0.80)/0.15)^2)*0.72 + 圆内淡填充 0.14*(1-r)^1.6，外缘 1-smoothstep(0.90,1.0,r) 淡出，配色同光毯 0x2f7bff→0x12306b，AdditiveBlending，淡入淡出 220ms，camIgnore）；③状态拆分 st.lcc/st.on：LCC/NGP（XPILOT_ST>=3）→ 光圈+光毯，ACC（ACC_ST===3 且未到 LCC）→ 仅光圈，HUD 标签 NGP/LCC/ACC（只有 LCC 时才追加 · ACC）；mock LCC 预览同时显示光圈与光毯；补 padMesh/ringMesh 创建时按淡入系数设 visible（未激活时不绘制）；versionCode 419
+        versionCode 419
         versionName "2.3.0beta36"
     }
 

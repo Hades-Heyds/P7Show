@@ -9728,8 +9728,9 @@
         var ROT_KEY = 'p7_scene_rot';     // 设置页开关持久化
         var ROT_SIGN = 1;                 // 场景旋转符号：实车若左右反向，把这里改成 -1 即可
         var PAD_FADE_MS = 220;            // 地贴淡入淡出，与 LCC 染色过渡同节奏
-        var st = { on: false, xp: null, acc: null, lcc: null, avail: false, err: '' };
+        var st = { on: false, lcc: false, xp: null, acc: null, avail: false, err: '' };
         var padMesh = null, padMat = null, padK = 0, padT = 0, padLastT = 0;
+        var ringMesh = null, ringMat = null, ringK = 0, ringT = 0;   // beta36 r14：ACC/LCC 圆形地面光圈
         var spdLast = null, iconHideAt = 0, elIcon = null, elDot = null, paintedKey = '';
         var rotOn = (localStorage.getItem(ROT_KEY) !== '0');   // beta7：无记录时默认开启（天空默认随 GPS 朝向转），用户点开关存 '0' 才关
 
@@ -9808,33 +9809,37 @@
         // v2.3.0-ad2：数据源改为等价桥（LccSource：dumpsys car_service + grep lastEvent，6 s 一轮）
         // beta36 r12：mock 预览数据源下给出 LCC 激活态（XPILOT_ST=4 / ACC_ST=3），驱动 HUD 与车头地面光毯
         if (srMockSource()) {
-          st.xp = 4; st.acc = 3; st.lcc = null; st.avail = true; st.on = true; st.err = '';
+          // mock 预览：LCC 激活（XPILOT_ST=4）+ ACC_ST=3 → 光毯与圆形光圈同时生效
+          st.xp = 4; st.acc = 3; st.lcc = true; st.avail = true; st.on = true; st.err = '';
           paintHud();
           return;
         }
         var b = window.AndroidLccBridge;
-        if (!b || typeof b.getAdas !== 'function') { st.avail = false; st.on = false; st.err = '智驾桥未就绪'; paintHud(); return; }
+        if (!b || typeof b.getAdas !== 'function') { st.avail = false; st.on = false; st.lcc = false; st.err = '智驾桥未就绪'; paintHud(); return; }
         var raw = null;
         try { raw = b.getAdas(); } catch (e) { raw = null; }
         var o = null;
         try { o = raw ? JSON.parse(raw) : null; } catch (e) { o = null; }
-        if (!o) { st.avail = false; st.on = false; st.err = '智驾数据异常'; paintHud(); return; }
+        if (!o) { st.avail = false; st.on = false; st.lcc = false; st.err = '智驾数据异常'; paintHud(); return; }
         var xp = (o.xp === null || typeof o.xp === 'undefined') ? null : Number(o.xp);
         var acc = (o.acc === null || typeof o.acc === 'undefined') ? null : Number(o.acc);
         st.xp = xp;
         st.acc = acc;
-        st.lcc = null;
         var hasXp = (xp !== null && isFinite(xp));
-        st.avail = hasXp;
-        st.on = hasXp && xp >= ADAS_MIN;
-        st.err = o.err ? String(o.err) : (hasXp ? '' : 'dumpsys 无 SCU_XPILOT_ST 行');
+        var hasAcc = (acc !== null && isFinite(acc));
+        // beta36 r14：LCC/NGP（XPILOT_ST>=3）→ 光毯+光圈；ACC（ACC_ST===3 且未到 LCC）→ 仅光圈；两者都无则全关
+        var lccOn = hasXp && xp >= ADAS_MIN;
+        var accOn = hasAcc && acc === 3;
+        st.lcc = lccOn;
+        st.avail = hasXp || hasAcc;
+        st.on = lccOn || accOn;
+        st.err = o.err ? String(o.err) : ((hasXp || hasAcc) ? '' : 'dumpsys 无 SCU_XPILOT_ST/ACC_ST 行');
         paintHud();
     }
         function adasLabel() {
           if (!st.on) return '';
-          if (st.xp >= 5) return 'NGP';
-          if (st.xp >= ADAS_MIN) return 'LCC';
-          return st.acc === 3 ? 'ACC' : '';
+          if (st.lcc) return (st.xp >= 5) ? 'NGP' : 'LCC';
+          return 'ACC';
         }
 
         // ---------- 界面小图标：激活 + 车速变化时给出方向指示 ----------
@@ -9858,7 +9863,7 @@
           var lab = adasLabel();
           if (!lab) { elIcon.style.display = 'none'; elIcon.style.opacity = '0'; elDot.style.display = 'none'; return; }
           elDot.style.display = 'block';
-          elDot.textContent = lab + (st.acc === 3 ? ' · ACC' : '');
+          elDot.textContent = (st.lcc && st.acc === 3) ? (lab + ' · ACC') : lab;
           var show = Date.now() < iconHideAt;
           if (show) {
             elIcon.style.display = 'block';
@@ -9901,6 +9906,7 @@
           var fwdLen = ll * PAD_FWD_MULT;            // 向前 20 个车身长
           var zFar = zHead - fwdLen;                 // 远端局部 z
           var totalLen = zTail - zFar;               // 车尾→远端总长（≈21 个车身长）
+          var zCenter = (zFar + zTail) / 2;          // 光毯网格中心（mesh local 原点）在车模局部的 z
           var segs = Math.max(64, Math.round(totalLen / 1.0));
           var geo = new THREE.PlaneGeometry(lw, totalLen, 1, segs);
           geo.rotateX(-Math.PI / 2);
@@ -9908,7 +9914,10 @@
             transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
             uniforms: {
               uK: { value: 0 },
-              uZHead: { value: zHead },
+              // beta36 r14 修复弯曲不生效：顶点着色器里的 position 是网格局部坐标（原点在网格中心 zCenter），
+              //   原 uZHead 直接传车模局部 zHead，导致 s=zHead-p.z 零点错位（只在远端一半有弯曲且幅度不对）；
+              //   现传车头相对网格中心的局部 z（zHead - zCenter），s = 车头前方距离（0 在车头，97.6 在远端）
+              uZHead: { value: zHead - zCenter },
               uCurvQ: { value: 0 },
               uColorA: { value: new THREE.Color(0x2f7bff) },   // 车头端亮蓝
               uColorB: { value: new THREE.Color(0x12306b) }    // 远端深蓝
@@ -9925,9 +9934,10 @@
           padMesh = new THREE.Mesh(geo, padMat);
           padMesh.name = 'adasPad';
           padMesh.userData.camIgnore = true;   // beta36 r6：动态地贴辅助件，不得参与相机取景包围盒
-          padMesh.position.set((pa.x + pb.x) / 2, yTop, (zFar + zTail) / 2);
+          padMesh.position.set((pa.x + pb.x) / 2, yTop, zCenter);
           padMesh.frustumCulled = false;       // beta36 r12：顶点弯曲可能超出原始包围球，关闭视锥剔除
           padMesh.renderOrder = 1;
+          padMesh.visible = padK > 0.002;      // beta36 r14：初始按淡入系数隐藏，避免 ACC 单独生效时残留不可见网格绘制
           model.add(padMesh);
           return true;
         }
@@ -9953,12 +9963,57 @@
         }
         var padCurvQ = 0;
 
-        // ---------- 每帧：地贴淡入淡出 + 场景旋转 ----------
+        // ---------- beta36 r14：ACC 圆形地面光圈 ----------
+        // 以车模中心为圆心、半径约一个车身长的水平圆环：r≈0.8R 处为边缘渐变的亮环（高斯带）+ 圆内淡填充光晕，
+        // 最外缘平滑淡出到 0；配色与光毯一致（uColorA 0x2f7bff → uColorB 0x12306b），AdditiveBlending 叠加在地面。
+        // 生效规则：ACC → 仅光圈；LCC/NGP → 光圈 + 光毯；无辅助驾驶 → 都关闭。
+        function ensureRing() {
+          if (ringMesh) return true;
+          if (typeof model === 'undefined' || !model || !model.isObject3D) return false;
+          var box = getVisibleBounds(model);
+          if (!isFinite(box.min.y) || !isFinite(box.max.z)) return false;
+          var pa = model.worldToLocal(box.min.clone());
+          var pb = model.worldToLocal(box.max.clone());
+          var lw = Math.max(0.6, Math.abs(pb.x - pa.x));
+          var ll = Math.max(1.8, Math.abs(pb.z - pa.z));
+          var yTop = Math.min(pa.y, pb.y) + 0.025;           // 略高于光毯平面，避免共面
+          var radius = Math.max(ll * 0.95, lw * 2.0);        // ≈4.64m
+          var geo = new THREE.CircleGeometry(radius, 72);
+          geo.rotateX(-Math.PI / 2);
+          ringMat = new THREE.ShaderMaterial({
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+            uniforms: {
+              uK: { value: 0 },
+              uColorA: { value: new THREE.Color(0x2f7bff) },   // 中心亮蓝
+              uColorB: { value: new THREE.Color(0x12306b) }    // 外缘深蓝
+            },
+            vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+            fragmentShader: 'varying vec2 vUv;uniform float uK;uniform vec3 uColorA;uniform vec3 uColorB;'
+              + 'void main(){vec2 d=vUv-0.5;float r=clamp(length(d)*2.0,0.0,1.0);'
+              + 'float band=exp(-pow((r-0.80)/0.15,2.0));'     // r≈0.8R 处亮环（边缘发光的圆环）
+              + 'float fill=0.14*pow(1.0-r,1.6);'              // 圆内很淡的填充光晕（类似光毯质感）
+              + 'float e=1.0-smoothstep(0.90,1.0,r);'          // 最外缘平滑淡出到 0
+              + 'float a=(band*0.72+fill)*e;'
+              + 'vec3 c=mix(uColorA,uColorB,clamp(r*1.05,0.0,1.0));gl_FragColor=vec4(c,a*uK);}'
+          });
+          ringMesh = new THREE.Mesh(geo, ringMat);
+          ringMesh.name = 'accRing';
+          ringMesh.userData.camIgnore = true;   // 动态辅助件，不参与相机取景包围盒/轮毂点选
+          ringMesh.position.set((pa.x + pb.x) / 2, yTop, (pa.z + pb.z) / 2);
+          ringMesh.frustumCulled = false;
+          ringMesh.renderOrder = 1;
+          ringMesh.visible = ringK > 0.002;
+          model.add(ringMesh);
+          return true;
+        }
+
+        // ---------- 每帧：地贴/光圈淡入淡出 + 场景旋转 ----------
         function frame() {
           var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
           var dt = padLastT ? Math.min(80, now - padLastT) : 16;
           padLastT = now;
-          padT = st.on ? 1 : 0;
+          padT = st.lcc ? 1 : 0;      // 光毯仅 LCC/NGP 生效
+          ringT = st.on ? 1 : 0;      // 圆形光圈 ACC/LCC/NGP 均生效
           // beta36 r12：光毯跟随道路曲率弯曲（曲率系数平滑过渡，避免帧抖动/换道瞬跳）
           var qT = readRoadCurvQ();
           if (qT > 0.02) qT = 0.02; else if (qT < -0.02) qT = -0.02;
@@ -9970,6 +10025,14 @@
               if (Math.abs(padT - padK) < 0.01) padK = padT;
               padMat.uniforms.uK.value = padK;
               padMesh.visible = padK > 0.002;
+            }
+          }
+          if (ensureRing() && ringMat) {
+            if (ringK !== ringT) {
+              ringK += (ringT - ringK) * Math.min(1, dt / PAD_FADE_MS);
+              if (Math.abs(ringT - ringK) < 0.01) ringK = ringT;
+              ringMat.uniforms.uK.value = ringK;
+              ringMesh.visible = ringK > 0.002;
             }
           }
           try {
