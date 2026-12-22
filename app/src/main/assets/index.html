@@ -15877,64 +15877,146 @@
           var dy = lg.k1 + 2 * lg.k2 * sl + 3 * lg.k3 * sl * sl;
           return Math.atan(dy) * 180 / Math.PI;
         }
-        // ===================== v1.10.115 算法搬运 · 03 目标车航向（多帧轨迹差分） =====================
-        // 口径：仪表 angle 恒为 0，航向只能靠多帧轨迹差分
-        //   yaw = atan2(vz - egoLat, vx + vEgo)，±130° 限幅，窗口 0.6~1.8s，跳变/抖动门控。
-        // P7Show 落地取舍：vEgo 取 0（不猜 speed 字段单位），改为「相对速度方向」估计，
-        //   当 |vx| < 1.0 m/s 视为不可信返回 null，调用方回落到仪表 angle（通常是 0）。
-        //   因此低速跟停、静止目标不会误转车头。
-        var SR115_YAW_MIN_SPAN = 0.4;   // 最短时间跨度(s)
-        var SR115_YAW_MAX_SPAN = 1.8;   // 差分窗口上限(s)
-        var SR115_YAW_MIN_V = 1.0;      // 纵向相对速度下限(m/s)
-        var SR115_YAW_ALPHA = 0.35;     // 结果低通系数
-        var sr115YawHist = {}, sr115YawLast = {};
-        function sr115YawDeg(key, xM, zM, nowMs) {
-          var h = sr115YawHist[key];
-          if (!h) h = sr115YawHist[key] = [];
+        // ===================== beta36 r17：移植车友 v1.10.115 目标车方向预测（多帧轨迹最小二乘差分） =====================
+        // 旧版问题：只用首尾两点差分、不扣自车横移、不认横穿（vx≈0 直接 null 回落 0°），
+        //   目标在静止/匀速/横穿之间切换时车头在 0°/±90° 间乱转。
+        // 新版（对照 sr_live.html YAW_FIT/fitYaw/updateEgoLateral/pushYawSample）：
+        //   自车坐标系 x=纵向(前正)、y=横向(左正)，单位 m；
+        //   v_rel = Δpos/Δt（窗口内最小二乘）；egoLat = Δ(车道线 c0 均值)/Δt；
+        //   绝对速度 ax = vx_rel + v_ego，ay = vy_rel − egoLat；yaw = atan2(ay, ax)。
+        //   门控：位移<0.05 不采样；单帧跳变>12m 清历史；原地抖动拒；hypot(ax,ay)<1.5 拒；
+        //   ax<-3 拒；|yaw|>130 拒；同向(|yaw|<60)且 vx<0.3 拒；横穿(|yaw|≥60)仅自车≤10km/h；
+        //   |yaw|>90 仅自车≤0.1m/s；输出经每车独立 EMA(α=0.25，最短弧) 平滑；兜底用车道切向角。
+        var YAW_FIT = { minDt: 0.6, maxDt: 1.8, minN: 3, minMove: 0.05, minSpeed: 1.5,
+          jumpPos: 12, jitter: 1.5, maxBack: 3, maxYaw: 130,
+          crossYaw: 60, crossMaxKmh: 10, minApproach: 0.3, approachMaxEgo: 0.1,
+          maxEgoLat: 4, alpha: 0.25 };
+        function fitYaw(hist, egoMps, now, egoLat) {
+          if (!hist || hist.length < 2) return null;
+          var win = [];
+          for (var i = hist.length - 1; i >= 0; i--) {
+            if (now - hist[i].t > YAW_FIT.maxDt * 1000) break;
+            win.push(hist[i]);
+          }
+          if (win.length < YAW_FIT.minN) return null;
+          win.reverse();
+          var t0 = win[0].t, x0 = win[0].x, y0 = win[0].y;
+          var sxx = 0, sxy = 0, sx = 0, sy = 0, n = 0, ys = [], sxz = 0, sz = 0;
+          for (var k = 0; k < win.length; k++) {
+            var p = win[k];
+            var t = (p.t - t0) / 1000, dx = p.x - x0, dy = p.y - y0;
+            if (Math.abs(dx) < YAW_FIT.minMove && Math.abs(dy) < YAW_FIT.minMove) continue;
+            sxx += t * t; sxy += t * dy; sx += t; sy += dy; n++; ys.push(p.y);
+            sxz += t * dx; sz += dx;
+          }
+          if (n < YAW_FIT.minN) return null;
+          var dtSpan = (win[win.length - 1].t - t0) / 1000;
+          if (dtSpan < YAW_FIT.minDt) return null;
+          var den = n * sxx - sx * sx;
+          if (Math.abs(den) < 1e-9) return null;
+          var vy = (n * sxy - sx * sy) / den - (egoLat || 0);
+          var vx = (n * sxz - sx * sz) / den;
+          var yMin = Math.min.apply(null, ys), yMax = Math.max.apply(null, ys);
+          if (yMax - yMin > YAW_FIT.jitter && Math.abs(win[win.length - 1].y - y0) < 0.5) return null;
+          var ax = vx + egoMps, ay = vy;
+          if (Math.hypot(ax, ay) < YAW_FIT.minSpeed) return null;
+          if (ax < -YAW_FIT.maxBack) return null;
+          var yaw = Math.atan2(ay, ax) * 180 / Math.PI;
+          if (Math.abs(yaw) > YAW_FIT.maxYaw) return null;
+          if (Math.abs(yaw) < YAW_FIT.crossYaw && vx < YAW_FIT.minApproach) return null;
+          if (Math.abs(yaw) >= YAW_FIT.crossYaw && egoMps * 3.6 > YAW_FIT.crossMaxKmh) return null;
+          if (Math.abs(yaw) > 90 && egoMps > YAW_FIT.approachMaxEgo) return null;
+          return { yaw: yaw, vx: ax, vy: ay, n: n, span: dtSpan };
+        }
+        // 自车横移补偿：自车变道时直行目标在自车坐标系里反向横移，用多条车道线 c0(m) 均值速率扣掉
+        var srEgoLatHist = [], srEgoLatNow = 0;
+        function updateEgoLateral(now) {
+          var ids = LANE_IDS, sum = 0, cnt = 0;
+          for (var i = 0; i < ids.length; i++) {
+            var S = laneStates[ids[i]];
+            if (S && S.on && S.inited && isFinite(S.c0)) { sum += S.c0 / 1000; cnt++; }
+          }
+          if (cnt < 2) { srEgoLatHist.length = 0; srEgoLatNow = 0; return 0; }
+          var c = sum / cnt;
+          srEgoLatHist.push({ t: now, c: c });
+          if (srEgoLatHist.length > 40) srEgoLatHist.shift();
+          if (srEgoLatHist.length < 3) { srEgoLatNow = 0; return 0; }
+          var a = srEgoLatHist[0], b = srEgoLatHist[srEgoLatHist.length - 1];
+          var dt = (b.t - a.t) / 1000;
+          if (dt < 0.4 || dt > 3) { srEgoLatNow = 0; return 0; }
+          var rate = (b.c - a.c) / dt;
+          srEgoLatNow = (Math.abs(rate) < YAW_FIT.maxEgoLat) ? rate : 0;
+          return srEgoLatNow;
+        }
+        // 每车独立航向历史 / 拟合结果 / 平滑值（key = slot 字符串，如 '7'）
+        var srYawPool = {};
+        function srYawState(key) {
+          var Y = srYawPool[key];
+          if (!Y) Y = srYawPool[key] = { hist: [], fit: null, yaw: null };
+          return Y;
+        }
+        function srYawReset(key) {
+          var Y = srYawPool[key];
+          if (Y) { Y.hist.length = 0; Y.fit = null; }
+        }
+        function pushYawSample(key, x, y, egoMps, now) {
+          var Y = srYawState(key), h = Y.hist;
           var last = h.length ? h[h.length - 1] : null;
-          // 门控：单帧跳变 > 6m 视为换目标，历史作废
-          if (last && (Math.abs(xM - last.x) > 6 || Math.abs(zM - last.z) > 6)) {
-            h.length = 0;
-            sr115YawLast[key] = null;
-            last = null;
+          if (last) {
+            // slot 复用 = 目标位置瞬间跳十几米：单帧位移判换目标并清历史（不按速度判，避免误杀横穿车）
+            var d = Math.hypot(x - last.x, y - last.y);
+            if (d > YAW_FIT.jumpPos || Math.abs(x - last.x) > YAW_FIT.jumpPos) { h.length = 0; Y.fit = null; }
           }
-          if (!last || Math.abs(xM - last.x) > 0.02 || Math.abs(zM - last.z) > 0.02) {
-            h.push({ t: nowMs, x: xM, z: zM });
+          while (h.length && now - h[0].t > YAW_FIT.maxDt * 1000) h.shift();
+          if (!last || Math.abs(x - last.x) > YAW_FIT.minMove || Math.abs(y - last.y) > YAW_FIT.minMove) {
+            h.push({ x: x, y: y, t: now });
+            if (h.length > 40) h.shift();
           }
-          while (h.length > 2 && nowMs - h[0].t > SR115_YAW_MAX_SPAN * 1000) h.shift();
-          if (h.length < 3) return null;
-          var a = h[0], b = h[h.length - 1];
-          var span = (b.t - a.t) / 1000;
-          if (span < SR115_YAW_MIN_SPAN) return null;
-          // 门控：峰峰抖动过大视为数据不可信（横向 1.5m / 纵向 12m）
-          var zMin = 1e9, zMax = -1e9, xMin = 1e9, xMax = -1e9;
-          for (var i = 0; i < h.length; i++) {
-            if (h[i].z < zMin) zMin = h[i].z;
-            if (h[i].z > zMax) zMax = h[i].z;
-            if (h[i].x < xMin) xMin = h[i].x;
-            if (h[i].x > xMax) xMax = h[i].x;
+          var fit = fitYaw(h, egoMps, now, srEgoLatNow);
+          Y.fit = fit;
+          return fit ? fit.yaw : null;
+        }
+        // 兜底：取目标纵向位置处车道线切向角（与车道线绘制同源系数求导；超过 45m 沿末端曲率累积）
+        function laneHeadingDeg115(sM) {
+          var pick = null, prefs = ['l', 'r', 'll', 'rr'];
+          for (var i = 0; i < prefs.length; i++) {
+            var S = laneStates[prefs[i]];
+            if (S && S.on && S.raw) { pick = S; break; }
           }
-          if (zMax - zMin > 1.5 || xMax - xMin > 12) return null;
-          var vx = (b.x - a.x) / span, vz = (b.z - a.z) / span;
-          if (Math.abs(vx) < SR115_YAW_MIN_V) return null;
-          var deg = Math.atan2(vz, vx) * 180 / Math.PI;
-          if (deg > 130) deg = 130;
-          if (deg < -130) deg = -130;
-          var prev = sr115YawLast[key];
-          if (prev === null || prev === undefined) {
-            sr115YawLast[key] = deg;
-          } else {
-            var d = deg - prev;
+          if (!pick) return 0;
+          var t = laneTargetOf(pick.raw);
+          var lg = sr115LaneFit(pick.raw, t[1], t[2] * 1000, t[3] * 1e6, num(pick.raw.draw_range));
+          var SMAX = SR115_CURVE_MAX;
+          var s = Math.max(0, Math.min(SMAX, sM));
+          var dy = lg.k1 + 2 * lg.k2 * s + 3 * lg.k3 * s * s;
+          var yaw = Math.atan(dy);
+          if (sM > SMAX) {
+            var kap = 2 * lg.k2 + 6 * lg.k3 * SMAX;
+            if (kap > SR115_KAPPA_MAX) kap = SR115_KAPPA_MAX;
+            else if (kap < -SR115_KAPPA_MAX) kap = -SR115_KAPPA_MAX;
+            yaw += kap * (sM - SMAX);
+          }
+          return yaw * 180 / Math.PI;
+        }
+        // 每车独立 EMA（α=0.25，最短弧）：曲率/差分抖动时车头平滑转动，不会突然甩头
+        function smoothYaw(key, tgtDeg) {
+          var Y = srYawState(key);
+          if (Y.yaw === null || !isFinite(Y.yaw)) Y.yaw = tgtDeg;
+          else {
+            var d = tgtDeg - Y.yaw;
             while (d > 180) d -= 360;
             while (d < -180) d += 360;
-            deg = prev + d * SR115_YAW_ALPHA;
-            sr115YawLast[key] = deg;
+            Y.yaw += d * YAW_FIT.alpha;
           }
-          return deg;
+          return Y.yaw;
         }
-        function sr115YawReset(key) {
-          delete sr115YawHist[key];
-          delete sr115YawLast[key];
+        function srEgoMpsOf(f) {
+          var v = (f && f.ego) ? num(f.ego.speed_kmh) : null;
+          if (v === null || !isFinite(v)) {
+            try { v = (typeof srSpeedKmh === 'function') ? srSpeedKmh() : null; } catch (e) { v = null; }
+          }
+          if (v === null || !isFinite(v) || v < 0) return 0;
+          return v / 3.6;
         }
         // 取某条线在 x=xM(m) 处的横向偏移(m)：points 优先，其次 coeff 三次多项式
         function laneOffsetM(line, xM) {
@@ -16116,6 +16198,9 @@
                 S.c0 = t[0]; S.c1 = t[1]; S.c2 = t[2]; S.c3 = t[3];
                 S.inited = true;
                 S.expMs = 0;
+              } else if (Math.abs(t[0] - S.c0) > 900) {
+                // beta36 r17（车友 C0_JUMP=0.9m）：c0 单帧横向跳变超 0.9m 视为车道线身份重排，直接落位不做 EMA 滑动
+                S.c0 = t[0]; S.c1 = t[1]; S.c2 = t[2]; S.c3 = t[3];
               }
             }
           }
@@ -16246,7 +16331,8 @@
           if (!(xM > 0)) return xM;
           return xM * SR_OBJ_LEN_SCALE + SR_OBJ_LEN_OFFSET;
         }
-        function updateObjects(objects, nowMs) {
+        function updateObjects(objects, nowMs, egoMps) {
+          egoMps = +egoMps || 0;
           var map = {};
           if (objects) {
             for (var i = 0; i < objects.length; i++) {
@@ -16264,22 +16350,26 @@
               continue;
             }
             var xM = x / 1000, yM = y / 1000;
-            if (xM < -14 || xM > OBJ_FAR) {
+            // 车友 v1.10.115 哨兵过滤：(-60,-8) 等占位/原点 (0,0) 不渲染；范围外按缺失淡出
+            if (!isFinite(xM) || !isFinite(yM) || xM <= -59.5 || yM <= -7.95 || (xM === 0 && yM === 0) || xM < -14 || xM > OBJ_FAR) {
               slotAbsent('o' + slot, O);
               continue;
             }
             // v2.2.25-beta33：登记目标前先做纵向视觉映射（0.6 倍 + 前移 2m），
             // 平滑/外推/淡入淡出全部基于映射后的位置，保持既有动画链路不变。
-            var xRaw115 = xM;   // v1.10.115：航向差分用映射前真实纵向距离，避免 0.6 倍压缩放大角速度
+            var xRaw115 = xM;   // 航向差分用映射前真实纵向距离，避免 0.6 倍压缩放大角速度
             xM = srObjXMap(xM);
             var ang = num(o.angle);
-            // v1.10.115：仪表 angle 有效且非 0 时优先；否则按 03 号模块用多帧轨迹差分估航向，
-            // 差分不可信（低速/抖动/窗口不足）时回落到 0，保持原有「车头朝前」表现。
+            var yKey = String(slot);
+            // beta36 r17：朝向优先级「仪表 angle(非0) > 轨迹差分 > 车道曲率兜底」，再过每车 EMA(α=0.25)
             if (ang === null || Math.abs(ang) < 0.01) {
-              var yaw115 = sr115YawDeg('o' + slot, xRaw115, yM, nowMs);
-              if (yaw115 !== null) ang = yaw115;
+              var tracked115 = pushYawSample(yKey, xRaw115, yM, egoMps, nowMs);
+              var tgt115 = (tracked115 !== null && tracked115 !== undefined) ? tracked115 : laneHeadingDeg115(xRaw115);
+              ang = smoothYaw(yKey, tgt115);
+            } else {
+              ang = smoothYaw(yKey, ang);
             }
-            slotTarget('o' + slot, O, xM, yM, (ang === null) ? 0 : ang, nowMs);
+            slotTarget('o' + slot, O, xM, yM, ang, nowMs);
             var tp = num(o.type);
             if (tp === null) tp = 0;              // 契约：0 / 未登记类型 → 不分配模型
             // 类型变化 → 重挂；白模异步就绪后补挂一次（之后不会重复进这里）
@@ -16724,8 +16814,8 @@
         }
         // 数据侧：本帧未携带该 slot → 进入淡出（目标冻结在最后一次位置）
         function slotAbsent(key, O) {
-          // v1.10.115：目标消失即丢弃航向差分历史，避免下次出现时把前后两次出现当成一段连续轨迹
-          if (key.charAt(0) === 'o') sr115YawReset(key);
+          // beta36 r17：目标消失即丢弃航向差分历史（保留平滑值，避免复用/重现时车头瞬跳）
+          if (key.charAt(0) === 'o') srYawReset(key.slice(1));
           var S = slotStates[key];
           if (!S) return;
           S.on = false;
@@ -16839,7 +16929,8 @@
           if (f !== lastAppliedFrame) {
             lastAppliedFrame = f;
             updateLanes(f.lane, f.gate);
-            updateObjects(f.objects, nowMs);
+            srEgoLatNow = updateEgoLateral(nowMs);   // beta36 r17：自车横移补偿（车道线 c0 漂移反推）
+            updateObjects(f.objects, nowMs, srEgoMpsOf(f));
             updateCones(f.cones, nowMs);
             updateParking(f.parking, f.gate);
             updateUss(f.uss, f.gate);
@@ -19825,6 +19916,19 @@
               if (O && O.spr) O.spr.visible = srObjLabelOn;
             }
             return srObjLabelOn;
+          },
+          // beta36 r17：目标车航向诊断（对照车友 objInfo）—— slot 传入槽位号（7~11）
+          objInfo: function (slot) {
+            var key = String(slot), Y = srYawPool[key], S = slotStates['o' + key];
+            var f = Y && Y.fit;
+            return {
+              slot: slot,
+              yaw: (Y && Y.yaw != null) ? +Y.yaw.toFixed(1) : null,
+              yawFit: f ? { yaw: +f.yaw.toFixed(1), vx: +f.vx.toFixed(2), vy: +f.vy.toFixed(2), n: f.n, span: +f.span.toFixed(2) } : null,
+              hist: Y ? Y.hist.length : 0,
+              egoLat: +srEgoLatNow.toFixed(3),
+              shown: S ? { x: +S.cx.toFixed(2), z: +S.cz.toFixed(2), ang: +S.ca.toFixed(1), tx: +S.tx.toFixed(2), tz: +S.tz.toFixed(2), ta: +S.ta.toFixed(1), fade: +S.fade.toFixed(2) } : null
+            };
           },
           // v2.2.6-beta19：白模材质口径切换（'white' 新版纯白哑光 / 'legacy' 回退 beta18 蓝灰口径）
           clay: function (mode) {

@@ -117,7 +117,15 @@ android {
         //   与原亮环 band*0.60、淡填充叠加后乘外缘淡出 e=1-smoothstep(0.90,1.0,r)，最外圈界限仍为当前半径 4.63m 不变；
         //   另修：启动时数据源固定 external（不再从 localStorage 恢复 mock），避免 mock 预览开启时退出 App 后下次启动仍留在 mock 导致真实帧被丢弃/光毯光圈常驻；versionCode 421
         // v2.3.0beta36 r16: ①开源声明窗口重做——保持原居中弹窗形态，背板材质沿用设置抽屉磨砂玻璃（rgba(26,30,36,0.42)+blur 3.4u saturate 165%+1px 白描边+投影，daylight rgba(20,24,30,0.54)）；窗口比例与当前应用分屏窗口一致：宽 76vw × 高 76vh（宽高比 = 当前 P7Show 窗口宽高比，三分屏/七分屏/全屏自动同步），内容区自适应滚动；序号圆标与关闭按钮改纯白玻璃质感（无蓝色渐变/蓝边）；内容分点：开源说明 / 免费使用（任何收费均为诈骗）/ 使用范围（仅个人学习研究与官方无关）/ 免责声明（不可预知问题后果由使用者承担）+ LICENSE 摘要 + 醒目警示条；关闭按钮与右上角 X；首次启动（localStorage 无 p7showAboutAccepted_v1）自动弹出并锁定 5 秒倒计时（按钮显示「请仔细阅读声明（Ns）」禁用、X/背景点击不可关），倒计时结束变为「我已阅读并同意」，点击关闭并记录已读；之后从设置页开源卡片打开不锁定；②链路页 SR 部署菜单下新增致谢「特别鸣谢可达鸭的SR链路技术支持。」；versionCode 424
-        versionCode 424
+        // v2.3.0beta36 r17: 对照车友 SR 源码 v1.10.115（sr_live.html）改良现有 SR 渲染：
+        //   ①目标车航向预测重写（旧版仅首尾两点差分、vx 门限 1.0 把横穿车判 null、不扣自车横移，车头乱转）——
+        //     移植 YAW_FIT/fitYaw/updateEgoLateral/pushYawSample：窗口 0.6~1.8s 最小二乘拟合 vx/vy，
+        //     绝对速度 ax=vx+egoMps、ay=vy-egoLatNow（egoMps 取 frame.ego.speed_kmh/3.6，回退 srSpeedKmh；egoLat 由当前有效车道线 c0 均值速率估计），
+        //     门控 minMove0.05/minN3/minSpeed1.5/maxBack3/maxYaw130/同向(vx<0.3拒)/横穿(自车>10km/h拒)/>90°(自车>0.1m/s拒)，
+        //     优先级 angle>轨迹差分>laneHeadingDeg115（车道线切向角，超 45m 沿末端曲率累积），每车 EMA α=0.25 最短弧平滑；
+        //     哨兵过滤 (-60,-8)/(0,0)；slotAbsent 清历史保留平滑值；__SR.objInfo(slot) 诊断；
+        //   ②车道线 c0 单帧跳变 >0.9m（C0_JUMP）视为身份重排直接落位，避免 EMA 横向滑动；versionCode 425
+        versionCode 425
         versionName "2.3.0beta36"
     }
 
