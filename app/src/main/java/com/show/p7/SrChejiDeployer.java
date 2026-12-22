@@ -547,6 +547,10 @@ public class SrChejiDeployer {
             LinkCmd.setHost(h);
         } catch (Throwable ignore) {
         }
+        try {
+            Mm7.configureFtp(ctx);   // beta36 r18：地图部署同步新配置
+        } catch (Throwable ignore) {
+        }
         return "{\"host\":\"" + jsonEsc(h) + "\",\"ftpPort\":" + fp
                 + ",\"user\":\"" + jsonEsc(u) + "\",\"pasv\":" + pasv
                 + ",\"recvPort\":" + cfgRecvPort(ctx) + ",\"mode\":\"" + cfgSrMode(ctx)

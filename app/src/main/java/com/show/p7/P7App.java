@@ -32,6 +32,12 @@ public class P7App extends Application {
             Log.w(TAG, "LinkCmd.setHost failed: " + t);
         }
         try {
+            /* beta36 r18：地图部署 FTP 参数也使用设置里的仪表地址/端口/账号/密码/PASV */
+            Mm7.configureFtp(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "Mm7.configureFtp failed: " + t);
+        }
+        try {
             /* v1.0：注入 context 供 LinkSession 投送 /data/p7assist/p7setup.sh */
             LinkSession.init(this);
         } catch (Throwable t) {

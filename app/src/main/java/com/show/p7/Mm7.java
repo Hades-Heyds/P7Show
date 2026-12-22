@@ -118,8 +118,29 @@ public final class Mm7 {
 
     private static volatile String sHost = HOST;
     private static volatile long sStartedAt;
+    // v2.3.0beta36 r18：地图部署 FTP 配置（与 SR 部署共用设置页 host/port/账号/密码/PASV，并支持 root/空密码回退）
+    private static volatile int sFtpPort = FTP_PORT;
+    private static volatile String sFtpUser = FtpChannel.DEFAULT_USER;
+    private static volatile String sFtpPass = FtpChannel.DEFAULT_PASS;
+    private static volatile boolean sFtpPasv = true;
 
     private Mm7() {
+    }
+
+    /** 从设置（SrChejiDeployer prefs）刷新地图部署的目标地址与 FTP 连接参数。 */
+    public static void configureFtp(Context ctx) {
+        if (ctx == null) {
+            return;
+        }
+        try {
+            sHost = SrChejiDeployer.cfgHost(ctx);
+            sFtpPort = SrChejiDeployer.cfgFtpPort(ctx);
+            sFtpUser = SrChejiDeployer.cfgFtpUser(ctx);
+            sFtpPass = SrChejiDeployer.cfgFtpPass(ctx);
+            sFtpPasv = SrChejiDeployer.cfgPasv(ctx);
+        } catch (Throwable ignore) {
+            // 保持默认值
+        }
     }
 
     // ------------------------------------------------------------------ 基础工具
@@ -516,11 +537,51 @@ public final class Mm7 {
 
     // ------------------------------------------------------------------ 通道 1：FTP 部署
 
+    private static void closeQuietly(FtpChannel f) {
+        if (f != null) {
+            try {
+                f.close();
+            } catch (Throwable ignore) {
+                // ignore
+            }
+        }
+    }
+
+    /**
+     * v2.3.0beta36 r18：与 SR 部署（SrDeployer115.openFtp）同口径——
+     * {PASV, PORT} × {配置账号, root/空密码（仅默认账号时追加）} 组合重试，使用设置里的仪表地址与 FTP 端口。
+     */
     private static FtpChannel openFtp() throws IOException {
-        FtpChannel ftp = new FtpChannel(sHost, FTP_PORT);
-        ftp.open(6000);
-        ftp.setDataTimeout(15000);
-        return ftp;
+        String u = (sFtpUser == null || sFtpUser.trim().isEmpty()) ? FtpChannel.DEFAULT_USER : sFtpUser.trim();
+        String p = sFtpPass == null ? "" : sFtpPass;
+        String[][] creds = FtpChannel.DEFAULT_USER.equals(u)
+                ? new String[][]{{u, p}, {"root", ""}}
+                : new String[][]{{u, p}};
+        int[] modes = sFtpPasv
+                ? new int[]{FtpChannel.MODE_PASV, FtpChannel.MODE_PORT}
+                : new int[]{FtpChannel.MODE_PORT};
+        IOException last = null;
+        for (int mode : modes) {
+            for (String[] cred : creds) {
+                FtpChannel ftp = new FtpChannel(sHost, sFtpPort);
+                try {
+                    ftp.setCredentials(cred[0], cred[1]);
+                    ftp.setMode(mode);
+                    ftp.setDataTimeout(15000);
+                    ftp.open(6000);
+                    return ftp;
+                } catch (IOException e) {
+                    last = e;
+                    Log.w(TAG, "openFtp fail mode=" + mode + " user=" + cred[0] + " host=" + sHost + ":" + sFtpPort + " err=" + e);
+                    closeQuietly(ftp);
+                } catch (RuntimeException e) {
+                    last = new IOException(String.valueOf(e));
+                    Log.w(TAG, "openFtp runtime mode=" + mode + " user=" + cred[0] + " err=" + e);
+                    closeQuietly(ftp);
+                }
+            }
+        }
+        throw last != null ? last : new IOException("FTP 不可用");
     }
 
     /** 远端文件大小，-1 表示不存在或不可读。 */

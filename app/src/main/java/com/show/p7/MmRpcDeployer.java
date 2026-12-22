@@ -374,7 +374,9 @@ public final class MmRpcDeployer {
             return r0;
         }
         Result r = new Result();
-        r.host = HOST;
+        // v2.3.0beta36 r18：地图部署也读取设置里的仪表地址与 FTP 参数（与 SR 部署同口径）
+        Mm7.configureFtp(ctx);
+        r.host = Mm7.host();
         r.rxPort = rxPort > 0 ? rxPort : Mm7.HTTP_PORT;
         r.boot = "none";
         r.autoboot = 0;
@@ -417,7 +419,7 @@ public final class MmRpcDeployer {
         }
 
         // ③ 部署新文件（FTP 投送 mgrab.sh + SIZE/RETR 校验）
-        Result sub = Mm7.deploy(ctx, HOST);
+        Result sub = Mm7.deploy(ctx, Mm7.host());
         merge(r, sub);
         if (!sub.ok) {
             r.add("deploy| failed stage=" + sub.stage + " msg=" + sub.msg);
@@ -513,9 +515,9 @@ public final class MmRpcDeployer {
         } catch (Throwable t) {
             sink.add("mm7| status exception: " + t);
         }
-        sink.add("mm7| script ftp=ftp://" + HOST + ":" + Mm7.FTP_PORT + "/" + Mm7.FTP_REMOTE
+        sink.add("mm7| script ftp=ftp://" + Mm7.host() + ":" + Mm7.FTP_PORT + "/" + Mm7.FTP_REMOTE
                 + " dev=" + Mm7.SH + " pid=" + Mm7.PID + " log=" + Mm7.LOG);
-        sink.add("mm7| http=" + HOST + ":" + Mm7.HTTP_PORT + "/frame.jpg cmd_start=["
+        sink.add("mm7| http=" + Mm7.host() + ":" + Mm7.HTTP_PORT + "/frame.jpg cmd_start=["
                 + Mm7.CMD_START + "] cmd_stop=[" + Mm7.CMD_STOP + "]");
     }
 

@@ -754,6 +754,8 @@ public final class MinimapBridge {
         final int myGen = deployGen.incrementAndGet();
         deployStartMs = System.currentTimeMillis();
         busyLeaseNote = "minimap deploy";
+        // beta36 r18：用户手动点「地图部署」时先复位 30510 熔断锁，避免之前一次偶发连接失败导致永远 channel-broken
+        MeterRpc.rearm();
         final String carIp = MmRpcDeployer.localIp();
         new Thread(new Runnable() {
             @Override

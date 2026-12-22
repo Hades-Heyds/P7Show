@@ -13003,6 +13003,16 @@
           var vh = Math.max(window.innerHeight, 1);
           lx -= dpx * 2 * depth * Math.tan(fov / 2) / (zc * vh);
         }
+        // beta36 r18：按分屏状态微调歌词屏幕位置——七分屏整体上移；全屏上移并往屏幕右侧移动（CSS 像素换算相机本地 x/y）
+        var moff = lyricModeOffsetPx();
+        if ((moff.up || moff.right) && depth > 1e-4) {
+          var vh2 = Math.max(window.innerHeight, 1);
+          var kpx = 2 * depth * Math.tan(fov / 2) / (zc * vh2);
+          if (isFinite(kpx) && kpx > 0) {
+            lx += moff.right * kpx;
+            ly += moff.up * kpx;
+          }
+        }
         var v = lyricCamLockTmp();
         v.set(lx, ly, lz).applyQuaternion(camera.quaternion).add(camera.position);
         if (!isFinite(v.x) || !isFinite(v.y) || !isFinite(v.z)) return; // 数值防御：非法值不写渲染矩阵
@@ -13120,6 +13130,26 @@
           console.log('[LYRIC] fit3 split bounds=[' + Math.round(b.left) + ',' + Math.round(b.right) + '] f=' + fNow.toFixed(3) + ' scale=' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2) + ' rect=[' + (nr ? (Math.round(nr.cx - nr.halfW) + ',' + Math.round(nr.cx + nr.halfW) + ' x ' + Math.round(nr.cy - nr.halfH) + ',' + Math.round(nr.cy + nr.halfH)) : '?') + ']' + (nr ? (' text=[' + Math.round(nr.cx - fNow * nr.halfW) + ',' + Math.round(nr.cx + fNow * nr.halfW) + ']') : ''));
         }
       }
+      // beta36 r18：按分屏状态微调歌词位置（单位 CSS 像素，屏幕右/上为正）：
+      //   七分屏（mode '7'）：整体再上移 3.5% 屏高；全屏（mode 'full'）：上移 5% 屏高 + 右移 5% 屏宽；三分屏由 fitLyric3Split 单独适配（0 偏移）
+      function lyricModeOffsetPx() {
+        var mode = '';
+        try { mode = (typeof getScreenMode === 'function') ? getScreenMode() : ''; } catch (e) { mode = ''; }
+        var iw = window.innerWidth || 0, ih = window.innerHeight || 0;
+        if (mode === '7') return { up: Math.round(ih * 0.035), right: 0 };
+        if (mode === 'full') return { up: Math.round(ih * 0.05), right: Math.round(iw * 0.05) };
+        return { up: 0, right: 0 };
+      }
+      window.__p7LyricInfo = function () {
+        var r = (typeof lyricSpriteScreenInfo === 'function') ? lyricSpriteScreenInfo() : null;
+        var mode = '';
+        try { mode = getScreenMode(); } catch (e) { mode = ''; }
+        return {
+          mode: mode, iw: window.innerWidth, ih: window.innerHeight, off: lyricModeOffsetPx(),
+          fixed: !!lyricFixedMode, camLock: !!(lyricCamLock && lyricCamLockBase),
+          rect: r ? [Math.round(r.cx - r.halfW), Math.round(r.cx + r.halfW), Math.round(r.cy - r.halfH), Math.round(r.cy + r.halfH)] : null
+        };
+      };
       /** animate 每帧刷新：锁定生效时按当前相机姿态重算歌词位置（拖动中不覆盖，交由拖动逻辑写位置） */
       function updateLyricCamLockPose() {
         if (!lyricCamLock || !lyricSprite3D) return;
@@ -13768,6 +13798,9 @@
           // beta36 r9：三分屏右侧直接对齐屏幕右缘（快捷按钮可收起隐藏，不再让位），左缘仍不越过导航卡片右缘
           rightEdge = iw - Math.max(2, Math.round(iw * 0.004));
         }
+        // beta36 r18：固定歌词同步分屏微调（七分屏/全屏上移；全屏右移）
+        var moffF = lyricModeOffsetPx();
+        if (modeNow === 'full' && moffF.right) rightEdge = Math.min(iw - 4, rightEdge + moffF.right);
         var panelW = Math.min(maxW, Math.max(minW, rightEdge - Math.round(iw * 0.02)));
         if (modeNow === '13') panelW = Math.max(120, Math.min(maxW, rightEdge - leftBound));
         var fontPx = Math.max(10, Math.round(ih * LYRIC_FIXED_FONT_PCT)); // 屏高 2.5%
@@ -13778,6 +13811,7 @@
         try { vehTop = vehBtn ? Math.round(vehBtn.getBoundingClientRect().top) : 0; } catch (e) { vehTop = 0; }
         // 按钮未挂载/隐藏（rect 全 0）时回退旧口径：max(屏高 5%, 状态栏安全区 + 4)
         var fixedTop = vehTop > 0 ? vehTop : Math.max(Math.round(ih * 0.05), Math.round(sbCss) + 4);
+        if (moffF.up) fixedTop = Math.max(Math.round(sbCss) + 6, fixedTop - moffF.up);
         // 布局缓存键：beta29 起加入基准标记 veh（顶边基准由设置按钮换为车辆状态按钮），基准变更时自动失效重算
         var key = 'veh|' + iw + 'x' + ih + 'x' + rightEdge + 'x' + fontPx + 'x' + fixedTop + 'x' + panelW + 'x' + leftBound;
         if (!force && key === lyricFixedLayoutKey) return;

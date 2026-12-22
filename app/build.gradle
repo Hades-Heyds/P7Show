@@ -125,7 +125,9 @@ android {
         //     优先级 angle>轨迹差分>laneHeadingDeg115（车道线切向角，超 45m 沿末端曲率累积），每车 EMA α=0.25 最短弧平滑；
         //     哨兵过滤 (-60,-8)/(0,0)；slotAbsent 清历史保留平滑值；__SR.objInfo(slot) 诊断；
         //   ②车道线 c0 单帧跳变 >0.9m（C0_JUMP）视为身份重排直接落位，避免 EMA 横向滑动；versionCode 425
-        versionCode 425
+        // v2.3.0beta36 r18: ①链路部署兜底——地图部署 Mm7 的 FTP 与 SR 部署同口径：新增 Mm7.configureFtp(ctx) 读取 SrChejiDeployer 的 host/ftpPort/ftpUser/ftpPass/pasv（P7App/SrChejiDeployer.setCfgConn/MmRpcDeployer.deploy 调用），openFtp 按 {PASV,PORT}×{配置账号,root/空密码（默认账号时追加）} 组合重试并输出失败原因日志；MmRpcDeployer.deploy 使用 Mm7.host()；用户显式操作（链路自检 LinkSelfCheck.run、手动地图部署 MinimapBridge.deploy）入口先 MeterRpc.rearm() 复位 30510 熔断锁（不自动重试命令，保持红线）；
+        //   ②歌词位置：新增 lyricModeOffsetPx()——七分屏上移 3.5% 屏高；全屏上移 5% 屏高 + 右移 5% 屏宽；applyLyricCamLockPos 按相机本地 x/y 换算叠加（三分屏仍由 fitLyric3Split 适配），固定 2D 歌词 layoutFixedLyricPanel 同步上移/全屏右移；新增 window.__p7LyricInfo() 诊断；versionCode 426
+        versionCode 426
         versionName "2.3.0beta36"
     }
 

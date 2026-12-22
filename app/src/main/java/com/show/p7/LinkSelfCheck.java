@@ -601,6 +601,8 @@ public final class LinkSelfCheck {
         R r = new R();
         long t0 = System.currentTimeMillis();
         try {
+            // beta36 r18：链路自检是用户显式操作，先复位 30510 熔断锁（不自动重试，只放行本次自检）
+            MeterRpc.rearm();
             LinkCmd.R c = LinkCmd.execShort(CMD_VERIFY);
             r.ms = System.currentTimeMillis() - t0;
             if (c == null) {
