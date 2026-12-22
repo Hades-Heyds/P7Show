@@ -127,8 +127,9 @@ android {
         //   ②车道线 c0 单帧跳变 >0.9m（C0_JUMP）视为身份重排直接落位，避免 EMA 横向滑动；versionCode 425
         // v2.3.0beta36 r18: ①链路部署兜底——地图部署 Mm7 的 FTP 与 SR 部署同口径：新增 Mm7.configureFtp(ctx) 读取 SrChejiDeployer 的 host/ftpPort/ftpUser/ftpPass/pasv（P7App/SrChejiDeployer.setCfgConn/MmRpcDeployer.deploy 调用），openFtp 按 {PASV,PORT}×{配置账号,root/空密码（默认账号时追加）} 组合重试并输出失败原因日志；MmRpcDeployer.deploy 使用 Mm7.host()；用户显式操作（链路自检 LinkSelfCheck.run、手动地图部署 MinimapBridge.deploy）入口先 MeterRpc.rearm() 复位 30510 熔断锁（不自动重试命令，保持红线）；
         //   ②歌词位置：新增 lyricModeOffsetPx()——七分屏上移 3.5% 屏高；全屏上移 5% 屏高 + 右移 5% 屏宽；applyLyricCamLockPos 按相机本地 x/y 换算叠加（三分屏仍由 fitLyric3Split 适配），固定 2D 歌词 layoutFixedLyricPanel 同步上移/全屏右移；新增 window.__p7LyricInfo() 诊断；versionCode 426
-        versionCode 426
-        versionName "2.3.0beta36"
+        // v2.3.0beta37: 版本号收口——beta36 期间 r1–r18（导航取数/卡片重做与字号、三分屏/七分屏/全屏歌词适配、电量条与抽屉留白、SR 预览 mock/LCC 光毯/涟漪光圈、目标车航向预测、开源声明窗口、链路部署 FTP 兜底与熔断复位等）统一发布为 2.3.0beta37；功能代码与 r18 相同，仅版本号与打包命名更新；versionCode 427
+        versionCode 427
+        versionName "2.3.0beta37"
     }
 
     buildTypes {
