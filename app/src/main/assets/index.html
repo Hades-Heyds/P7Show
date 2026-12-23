@@ -13062,6 +13062,44 @@
       // 且右上快捷按钮列（x≈821..905）会盖住歌词。这里在三分屏下按可用区间 [navCard.right+gap, quickEntryRow.left-gap]
       // 等比缩小精灵并把中心夹进区间；缩放后保持精灵上边缘不下降（歌词仍留在上方，不压车模）。
       var lyricFitCache = null, lyricFitAt = 0, lyricFitLogKey = '';
+      /* beta40 r2：估算小地图开启时的可见宽度（与 minimap measure() 同公式），
+       * 用于小地图关闭时仍为歌词预留相同左界，保证歌词大小与开启时一致。 */
+      function minimapReserveWidth13() {
+        var vw = window.innerWidth || 0, vh = Math.max(window.innerHeight || 0, 1);
+        var vis = Number(window.__P7_MINI_VISW || 0);
+        if (isFinite(vis) && vis > 8) return Math.round(vis);
+        var base = 0;
+        try {
+          var bar = document.getElementById('rangeBar');
+          if (bar) {
+            var bb = bar.getBoundingClientRect();
+            var bw = Math.round(bb.width);
+            if (!bw || bw < 8) bw = Math.round(bb.height);
+            base = Math.max(base, bw);
+          }
+          var clk = document.getElementById('clock');
+          if (clk) {
+            var cwr = clk.getBoundingClientRect();
+            if (cwr && cwr.width > 8) base = Math.max(base, Math.round(cwr.width));
+          }
+        } catch (eMm) { base = 0; }
+        if (!base || base < 8) base = Math.round(vw * 0.20);
+        var want = Math.round(base * 1.875);
+        var maxImgSide = Math.round(vw * 1.5);
+        var top = 0;
+        try {
+          var c = document.getElementById('clock');
+          if (c) { var cr = c.getBoundingClientRect(); if (cr && cr.bottom > 0) top = Math.round(cr.bottom); }
+        } catch (eC) { top = 0; }
+        if (!(top > 0)) top = Math.round(vh * 0.42);
+        top += Math.max(2, Math.round(vh * 0.006));
+        var maxH = Math.round(vh - top - Math.max(6, Math.round(vh * 0.02)));
+        var imgSide = Math.min(want, maxImgSide);
+        if (maxH > 0 && imgSide > maxH) imgSide = maxH;
+        if (imgSide < 64) imgSide = Math.max(64, Math.min(want, maxImgSide, maxH > 0 ? maxH : 64));
+        if (imgSide < 24) imgSide = 24;
+        return Math.round(imgSide * 2 / 3);
+      }
       function lyricFitBounds13() {
         var iw = window.innerWidth || 0, ih = window.innerHeight || 0;
         if (iw < 10 || ih < 10) return null;
@@ -13096,6 +13134,12 @@
           if (mcs && (mcs.display === 'none' || mcs.visibility === 'hidden')) continue;
           var mr = mmEl.getBoundingClientRect();
           if (mr && mr.width > 8 && mr.height > 8) refRight = Math.max(refRight, Math.round(mr.right));
+        }
+        /* beta40 r2：小地图关闭时也按小地图开启时的可见宽度预留左界（__P7_MINI_VISW 未测量时用同公式估算），
+         * 歌词保持与开启小地图时相同大小，避免关闭后放大到与时速/时钟区域重叠。 */
+        var visMmW = minimapReserveWidth13();
+        if (isFinite(visMmW) && visMmW > 8) {
+          refRight = Math.max(refRight, Math.round(visMmW));
         }
         if (refRight > 0) left = Math.max(left, refRight + gapX);
         if (right - left < 120) right = Math.min(iw - 4, left + 120);
@@ -13163,11 +13207,11 @@
           else if (k < 0.999) cx = maxCx;           // 缩放后右对齐屏幕右缘（画布右缘 = b.right，左缘 ≥ b.left）
           else { if (cx < minCx) cx = minCx; if (cx > maxCx) cx = maxCx; }
         }
-        /* beta39 r2：三分屏垂直对齐——正在播放行上边缘对齐右上方折叠/展开按钮下边缘（保持原横向缩放与右对齐） */
-        var atf = (lyric3DActiveTopFrac > 0.01 && lyric3DActiveTopFrac < 0.7) ? lyric3DActiveTopFrac
-                : ((lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09);
+        /* beta40 r2：三分屏整体下移——歌词模块首行上边缘对齐时速模块下边缘（top13），
+         * 保持原横向缩放与右对齐（左界始终按小地图开启宽度预留）。 */
+        var tf13 = (lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09;
         var tgt13 = lyricTargetLayout();
-        var cyNew = tgt13.top13 + r.halfH - atf * 2 * r.halfH;
+        var cyNew = tgt13.top13 + r.halfH - tf13 * 2 * r.halfH;
         var dx = cx - r.cx, dy = cyNew - r.cy;
         if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) {
           var lxAdd = Math.abs(r.proj0) > 1e-6 ? (dx * 2 / r.iw) * r.depth / r.proj0 : 0;
@@ -13224,11 +13268,19 @@
         var btn = lyricBtnMetrics();
         var topBtn = btn.ok ? btn.bottom : topBase;
         var rightBtn = btn.ok ? btn.left : Math.round(iw - Math.max(24, iw * 0.02));
+        /* beta40 r2：三分屏歌词模块上边缘对齐时速模块下边缘（gearSpeedWrap，缺失回退 rangeModule） */
+        var speedBottom = 0;
+        try {
+          var spEl = document.getElementById('gearSpeedWrap') || document.getElementById('rangeModule');
+          var sr = spEl ? spEl.getBoundingClientRect() : null;
+          if (sr && sr.width > 8 && sr.height > 8) speedBottom = Math.round(sr.bottom);
+        } catch (eSp) { speedBottom = 0; }
+        if (!(speedBottom > 0)) speedBottom = topBase;
         return {
           top: topBase,
           top7: topBtn,
           right7: rightBtn,
-          top13: topBtn,
+          top13: speedBottom,
           rightFull: Math.round(iw - iw * 0.0625),
           rightMargin: Math.round(iw * 0.0625),
           btn: btn.ok ? [btn.left, btn.top, btn.right, btn.bottom] : null
@@ -13922,7 +13974,7 @@
         var fixedTop = vehTop > 0 ? vehTop : Math.max(Math.round(ih * 0.05), Math.round(sbCss) + 4);
         if (modeNow === '7') fixedTop = Math.max(Math.round(sbCss) + 6, tgtF.top7);
         else if (modeNow === 'full') fixedTop = Math.max(Math.round(sbCss) + 6, tgtF.top);
-        else if (modeNow === '13') fixedTop = Math.max(fixedTop, tgtF.top13);
+        else if (modeNow === '13') fixedTop = tgtF.top13;
         // 布局缓存键：beta29 起加入基准标记 veh（顶边基准由设置按钮换为车辆状态按钮），基准变更时自动失效重算
         var key = 'veh|' + iw + 'x' + ih + 'x' + rightEdge + 'x' + fontPx + 'x' + fixedTop + 'x' + panelW + 'x' + leftBound;
         if (!force && key === lyricFixedLayoutKey) return;
