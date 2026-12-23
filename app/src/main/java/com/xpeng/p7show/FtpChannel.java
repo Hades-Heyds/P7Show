@@ -41,6 +41,29 @@ import java.util.Locale;
  */
 public class FtpChannel implements Closeable {
 
+    /** beta39：双向传输流（ADB shell 隧道 / 直连 Socket 均可适配）。 */
+    public interface Duplex extends Closeable {
+        InputStream getInputStream();
+
+        OutputStream getOutputStream();
+
+        void setReadTimeout(int ms) throws IOException;
+
+        void awaitRemoteClose(int timeoutMs) throws IOException;
+    }
+
+    /** beta39：FTP 隧道打开器（由 show.p7 层注入，避免本类反向依赖 ADB 实现）。 */
+    public interface TunnelOpener {
+        boolean enabled();
+
+        boolean prefer();
+
+        Duplex open(String host, int port, int timeoutMs) throws IOException;
+
+        /** 上传专用：提前告知总字节数，shell 侧按精确字节数读完自然退出（避免大文件尾部丢失）。 */
+        Duplex openUpload(String host, int port, int timeoutMs, long bytes) throws IOException;
+    }
+
     public static final String DEFAULT_HOST = "172.20.1.40";
     public static final int DEFAULT_PORT = 2221;
 
@@ -88,6 +111,11 @@ public class FtpChannel implements Closeable {
     /** PASV 模式下已建立的数据连接（由 prepareData 建立、acceptData 取走） */
     private Socket pasvData;
 
+    /** beta39：ADB shell 隧道（控制连接 / 被动数据连接） */
+    private TunnelOpener tunnelOpener;
+    private Duplex ctlT;
+    private Duplex pasvT;
+
     /**
      * 数据连接超时（ms）：既用于 accept 等待服务端回连，也用于 accept 后数据 socket 的读写。
      *
@@ -127,20 +155,64 @@ public class FtpChannel implements Closeable {
         this.pass = pass == null ? "" : pass;
     }
 
+    /** beta39：注入 ADB 隧道打开器；直连失败（建连阶段）时自动回退，或按 prefer 强制走隧道。 */
+    public void setTunnelOpener(TunnelOpener opener) {
+        this.tunnelOpener = opener;
+    }
+
     /* ------------------------------------------------------------------ */
     /* 连接管理                                                            */
     /* ------------------------------------------------------------------ */
 
     public void open(int timeoutMs) throws IOException {
-        Socket s = new Socket();
+        Socket s = null;
+        Duplex t = null;
         try {
-            s.connect(new InetSocketAddress(host, port), timeoutMs);
-            s.setSoTimeout(timeoutMs);
-            s.setTcpNoDelay(true);
-            ctl = s;
-            cin = new BufferedInputStream(ctl.getInputStream());
-            cout = new BufferedOutputStream(ctl.getOutputStream());
-            localIp = ctl.getLocalAddress().getHostAddress();
+            boolean wantTunnel = tunnelOpener != null && tunnelOpener.enabled() && tunnelOpener.prefer();
+            if (wantTunnel) {
+                t = tunnelOpener.open(host, port, timeoutMs);
+                ctlT = t;
+                ctl = null;
+                cin = new BufferedInputStream(t.getInputStream(), 8192);
+                cout = new BufferedOutputStream(t.getOutputStream(), 8192);
+                localIp = host;
+                LogTunnel("open prefer tunnel " + host + ":" + port);
+            } else {
+                s = new Socket();
+                boolean directOk = false;
+                try {
+                    s.connect(new InetSocketAddress(host, port), timeoutMs);
+                    directOk = true;
+                } catch (IOException ce) {
+                    closeQuietly(s);
+                    s = null;
+                    if (tunnelOpener != null && tunnelOpener.enabled()) {
+                        try {
+                            t = tunnelOpener.open(host, port, timeoutMs);
+                            ctlT = t;
+                            ctl = null;
+                            cin = new BufferedInputStream(t.getInputStream(), 8192);
+                            cout = new BufferedOutputStream(t.getOutputStream(), 8192);
+                            localIp = host;
+                            LogTunnel("direct connect failed, fallback tunnel " + host + ":" + port);
+                            directOk = true;
+                        } catch (IOException te) {
+                            ce.addSuppressed(te);
+                            throw te;
+                        }
+                    } else {
+                        throw ce;
+                    }
+                }
+                if (directOk && s != null) {
+                    s.setSoTimeout(timeoutMs);
+                    s.setTcpNoDelay(true);
+                    ctl = s;
+                    cin = new BufferedInputStream(ctl.getInputStream());
+                    cout = new BufferedOutputStream(ctl.getOutputStream());
+                    localIp = ctl.getLocalAddress().getHostAddress();
+                }
+            }
 
             reply();
             if (lastCode != 220) {
@@ -166,13 +238,19 @@ public class FtpChannel implements Closeable {
             }
         } catch (IOException e) {
             closeQuietly(s);
+            if (t != null) {
+                try { t.close(); } catch (Throwable ignore) { }
+            }
             ctl = null;
+            ctlT = null;
+            cin = null;
+            cout = null;
             throw e;
         }
     }
 
     public boolean isOpen() {
-        return ctl != null && ctl.isConnected() && !ctl.isClosed();
+        return ctlT != null || (ctl != null && ctl.isConnected() && !ctl.isClosed());
     }
 
     public String localIp() {
@@ -188,8 +266,25 @@ public class FtpChannel implements Closeable {
     public void close() {
         closeQuietly(ctl);
         ctl = null;
+        closeQuietly(pasvData);
+        pasvData = null;
+        if (ctlT != null) {
+            try { ctlT.close(); } catch (Throwable ignore) { }
+            ctlT = null;
+        }
+        if (pasvT != null) {
+            try { pasvT.close(); } catch (Throwable ignore) { }
+            pasvT = null;
+        }
         cin = null;
         cout = null;
+    }
+
+    private static void LogTunnel(String msg) {
+        try {
+            android.util.Log.i("FtpChannel", msg);
+        } catch (Throwable ignore) {
+        }
     }
 
     /* ------------------------------------------------------------------ */
@@ -229,6 +324,29 @@ public class FtpChannel implements Closeable {
 
     /** 上传（覆盖写）。返回服务端 SIZE 回读的字节数；不支持 SIZE 时返回 -1。 */
     public long stor(String remote, byte[] data) throws IOException {
+        if (ctlT != null) {
+            Duplex d = openTunnelDataForUpload(data == null ? 0 : data.length);
+            try {
+                cmd("STOR " + remote);
+                if (lastCode != 150 && lastCode != 125) {
+                    throw new IOException("STOR " + remote + " 被拒: " + lastResp);
+                }
+                OutputStream o = new BufferedOutputStream(d.getOutputStream(), 16384);
+                if (data != null) {
+                    o.write(data);
+                }
+                o.flush();
+                /* 等待 shell head|nc 读满 N 字节并自然退出（发 FIN），再进入 226 读取 */
+                d.awaitRemoteClose(20000);
+            } finally {
+                try { d.close(); } catch (Throwable ignore) { }
+            }
+            reply();
+            if (lastCode != 226 && lastCode != 250) {
+                throw new IOException("STOR " + remote + " 未完成: " + lastResp);
+            }
+            return size(remote);
+        }
         ServerSocket ss = prepareData();
         try {
             cmd("STOR " + remote);
@@ -255,6 +373,29 @@ public class FtpChannel implements Closeable {
 
     /** 下载。不支持 RETR 时服务端回 550，此处抛 IOException。 */
     public byte[] retr(String remote) throws IOException {
+        if (ctlT != null) {
+            Duplex d = openTunnelData();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try {
+                cmd("RETR " + remote);
+                if (lastCode != 150 && lastCode != 125) {
+                    throw new IOException("RETR " + remote + " 被拒: " + lastResp);
+                }
+                InputStream in = new BufferedInputStream(d.getInputStream(), 8192);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                }
+            } finally {
+                try { d.close(); } catch (Throwable ignore) { }
+            }
+            reply();
+            if (lastCode != 226 && lastCode != 250) {
+                throw new IOException("RETR " + remote + " 未完成: " + lastResp);
+            }
+            return bos.toByteArray();
+        }
         ServerSocket ss = prepareData();
         try {
             cmd("RETR " + remote);
@@ -334,6 +475,26 @@ public class FtpChannel implements Closeable {
     }
 
     private byte[] retrDir(String remoteDir) throws IOException {
+        if (ctlT != null) {
+            Duplex d = openTunnelData();
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            try {
+                cmd("LIST " + remoteDir);
+                if (lastCode != 150 && lastCode != 125) {
+                    throw new IOException("LIST " + remoteDir + " 被拒: " + lastResp);
+                }
+                InputStream in = new BufferedInputStream(d.getInputStream(), 8192);
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    bos.write(buf, 0, n);
+                }
+            } finally {
+                try { d.close(); } catch (Throwable ignore) { }
+            }
+            reply();
+            return bos.toByteArray();
+        }
         ServerSocket ss = prepareData();
         try {
             cmd("LIST " + remoteDir);
@@ -393,6 +554,37 @@ public class FtpChannel implements Closeable {
         if (dataMode == MODE_PASV) return "PASV 被动";
         if (dataMode == MODE_PORT) return "PORT 主动";
         return "PASV 优先/自动回退";
+    }
+
+    /** beta39：隧道模式下的 PASV 数据连接（shell toybox nc → 仪表被动端口）。 */
+    private Duplex openTunnelData() throws IOException {
+        cmd("PASV");
+        if (lastCode != 227) {
+            throw new IOException("PASV 数据连接失败: " + lastResp);
+        }
+        int[] hp = parsePasv(lastResp);
+        if (hp == null) {
+            throw new IOException("PASV 地址解析失败: " + lastResp);
+        }
+        if (tunnelOpener == null) {
+            throw new IOException("ADB 隧道未配置");
+        }
+        return tunnelOpener.open(host, hp[1], dataTimeoutMs > 0 ? dataTimeoutMs : 15000);
+    }
+
+    private Duplex openTunnelDataForUpload(long bytes) throws IOException {
+        cmd("PASV");
+        if (lastCode != 227) {
+            throw new IOException("PASV 数据连接失败: " + lastResp);
+        }
+        int[] hp = parsePasv(lastResp);
+        if (hp == null) {
+            throw new IOException("PASV 地址解析失败: " + lastResp);
+        }
+        if (tunnelOpener == null) {
+            throw new IOException("ADB 隧道未配置");
+        }
+        return tunnelOpener.openUpload(host, hp[1], dataTimeoutMs > 0 ? dataTimeoutMs : 15000, bytes);
     }
 
     /**
@@ -572,7 +764,7 @@ public class FtpChannel implements Closeable {
     }
 
     private void ensureOpen() throws IOException {
-        if (ctl == null || ctl.isClosed()) {
+        if (ctlT == null && (ctl == null || ctl.isClosed())) {
             throw new IOException("FTP 控制连接未建立");
         }
     }

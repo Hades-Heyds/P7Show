@@ -113,11 +113,49 @@ final class LinkFtp {
             } catch (Throwable ignore) {
             }
         }
-        return openFirst(h, pt, u, p, pasv, dataTimeoutMs, openTimeoutMs);
+        return openFirstCtx(ctx, h, pt, u, p, pasv, dataTimeoutMs, openTimeoutMs);
     }
 
     static FtpChannel openFirst(String host, int port, String user, String pass, boolean pasv,
                                 int dataTimeoutMs, int openTimeoutMs) throws IOException {
+        return openFirstCtx(null, host, port, user, pass, pasv, dataTimeoutMs, openTimeoutMs);
+    }
+
+    /** beta39：给 FTP 连接挂上 ADB shell 隧道回退（auto：直连失败才切；adb：强制走隧道）。 */
+    static void attachTunnel(FtpChannel f) {
+        attachTunnel(f, null);
+    }
+
+    static void attachTunnel(FtpChannel f, final Context ctx) {
+        if (f == null) {
+            return;
+        }
+        f.setTunnelOpener(new FtpChannel.TunnelOpener() {
+            @Override
+            public boolean enabled() {
+                return ctx != null ? AdbTunnel.allowed(ctx) : AdbTunnel.allowed();
+            }
+
+            @Override
+            public boolean prefer() {
+                return AdbTunnel.preferAdb();
+            }
+
+            @Override
+            public FtpChannel.Duplex open(String host, int port, int timeoutMs) throws IOException {
+                return AdbTunnel.openTcp(ctx, host, port, timeoutMs);
+            }
+
+            @Override
+            public FtpChannel.Duplex openUpload(String host, int port, int timeoutMs, long bytes)
+                    throws IOException {
+                return AdbTunnel.openTcpUpload(ctx, host, port, bytes, timeoutMs);
+            }
+        });
+    }
+
+    private static FtpChannel openFirstCtx(Context ctx, String host, int port, String user, String pass,
+                                           boolean pasv, int dataTimeoutMs, int openTimeoutMs) throws IOException {
         String h = (host == null || host.trim().isEmpty()) ? FtpChannel.DEFAULT_HOST : host.trim();
         int pt = (port > 0 && port < 65536) ? port : DEFAULT_PORT;
         int dto = dataTimeoutMs > 0 ? dataTimeoutMs : DEFAULT_DATA_TIMEOUT_MS;
@@ -130,6 +168,7 @@ final class LinkFtp {
             for (int ci = 0; ci < credList.length; ci++) {
                 String[] c = credList[ci];
                 FtpChannel f = new FtpChannel(h, pt);
+                attachTunnel(f, ctx);
                 try {
                     f.setCredentials(c[0], c[1]);
                     f.setMode(mode);

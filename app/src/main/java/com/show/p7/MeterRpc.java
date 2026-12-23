@@ -201,12 +201,127 @@ public final class MeterRpc {
         return exec(host, cmd, READ_TIMEOUT_MS, CONNECT_TIMEOUT_MS);
     }
 
+    /** beta39：30510 传输连接抽象（直连 Socket / 本机 ADB shell 隧道）。 */
+    private interface MeterConn {
+        InputStream in() throws IOException;
+
+        OutputStream out() throws IOException;
+
+        void setReadTimeout(int ms) throws IOException;
+
+        void close();
+
+        boolean tunnel();
+    }
+
+    private static final class SocketConn implements MeterConn {
+        private final Socket sock;
+
+        SocketConn(Socket s) {
+            this.sock = s;
+        }
+
+        @Override
+        public InputStream in() throws IOException {
+            return sock.getInputStream();
+        }
+
+        @Override
+        public OutputStream out() throws IOException {
+            return sock.getOutputStream();
+        }
+
+        @Override
+        public void setReadTimeout(int ms) throws IOException {
+            sock.setSoTimeout(Math.max(1000, ms));
+        }
+
+        @Override
+        public void close() {
+            closeQuietly(sock);
+        }
+
+        @Override
+        public boolean tunnel() {
+            return false;
+        }
+    }
+
+    private static final class TunnelConn implements MeterConn {
+        private final AdbTunnel.TunnelStream ts;
+
+        TunnelConn(AdbTunnel.TunnelStream ts) {
+            this.ts = ts;
+        }
+
+        @Override
+        public InputStream in() {
+            return ts.getInputStream();
+        }
+
+        @Override
+        public OutputStream out() {
+            return ts.getOutputStream();
+        }
+
+        @Override
+        public void setReadTimeout(int ms) throws IOException {
+            ts.setReadTimeout(ms);
+        }
+
+        @Override
+        public void close() {
+            ts.close();
+        }
+
+        @Override
+        public boolean tunnel() {
+            return true;
+        }
+    }
+
+    /**
+     * beta39：打开 30510 连接。auto 模式先直连，建连阶段失败（如车机系统按 UID 返回 ECONNREFUSED）
+     * 才改走本机 ADB shell 隧道（shell UID 2000 的 toybox nc）；adb 模式强制走隧道；direct 模式只直连。
+     * 隧道发生在“尚未发送任何 30510 帧”之前，不是失败重试。
+     */
+    private static MeterConn openConn(String host, int connectTimeoutMs) throws IOException {
+        int ct = Math.max(1000, connectTimeoutMs);
+        if (!AdbTunnel.preferAdb()) {
+            Socket s = new Socket();
+            try {
+                s.setTcpNoDelay(true);
+                s.connect(new InetSocketAddress(host, PORT), ct);
+                AdbTunnel.markTransport("direct");
+                return new SocketConn(s);
+            } catch (IOException ce) {
+                closeQuietly(s);
+                if (!AdbTunnel.allowed()) {
+                    throw ce;
+                }
+                try {
+                    AdbTunnel.TunnelStream ts = AdbTunnel.openTcp(null, host, PORT, ct);
+                    AdbTunnel.markTransport("adb");
+                    Log.i(TAG, "transport fallback direct->adb target=" + host + ":" + PORT
+                            + " directErr=" + ce);
+                    return new TunnelConn(ts);
+                } catch (IOException te) {
+                    te.addSuppressed(ce);
+                    throw te;
+                }
+            }
+        }
+        AdbTunnel.TunnelStream ts = AdbTunnel.openTcp(null, host, PORT, ct);
+        AdbTunnel.markTransport("adb");
+        return new TunnelConn(ts);
+    }
+
     public static String exec(String host, String cmd, int readTimeoutMs, int connectTimeoutMs) {
         if (cmd == null || cmd.length() == 0) {
             return "";
         }
         synchronized (LOCK) {
-            Socket sock = null;
+            MeterConn conn = null;
             sPartial = false;
             /* 本次调用的原始回包长度：连接失败/异常时保持 0，避免调用方把上一次的旧值当成本次已回帧 */
             lastRawLen = 0;
@@ -215,19 +330,17 @@ public final class MeterRpc {
             try {
                 int txid = nextTxid();
                 byte[] frame = buildFrame(cmd, txid);
-                sock = new Socket();
-                sock.setTcpNoDelay(true);
-                sock.connect(new InetSocketAddress(host, PORT), Math.max(1000, connectTimeoutMs));
+                conn = openConn(host, connectTimeoutMs);
                 connecting = false;
                 // 单次读超时收敛到 3~8s 区间（默认 READ_TIMEOUT_MS=6000）；长命令由调用方显式放大。
-                sock.setSoTimeout(Math.max(1000, readTimeoutMs));
-                OutputStream out = sock.getOutputStream();
+                conn.setReadTimeout(Math.max(1000, readTimeoutMs));
+                OutputStream out = conn.out();
                 out.write(frame);
                 out.flush();
                 // 写端保持打开，不发 FIN：仪表 daemon 读到 FIN 即不回包（H1）。
                 // 靠响应头的 total_len 读满一帧，不依赖 EOF 判帧。
-                InputStream in = sock.getInputStream();
-                byte[] raw = readFrame(in, sock, readTimeoutMs);
+                InputStream in = conn.in();
+                byte[] raw = readFrame(in, conn, readTimeoutMs);
                 lastRawLen = raw.length;
                 lastTxid = txid;
                 if (sPartial) {
@@ -251,7 +364,8 @@ public final class MeterRpc {
                 clearStreaks();
                 String stdout = decodeStdout(raw, HDR_LEN);
                 Log.i(TAG, "exec txid=0x" + Integer.toHexString(txid) + " cmd=" + brief(cmd)
-                        + " raw=" + raw.length + " out=" + stdout.length());
+                        + " raw=" + raw.length + " out=" + stdout.length()
+                        + " transport=" + (conn.tunnel() ? "adb" : "direct"));
                 return stdout == null ? "" : stdout;
             } catch (Throwable t) {
                 lastError = t.getClass().getSimpleName() + ":" + t.getMessage();
@@ -261,10 +375,12 @@ public final class MeterRpc {
                     bumpConn();
                 }
                 Log.w(TAG, "exec failed: host=" + host + ":" + PORT + " " + lastError
-                        + " conn_streak=" + sConnStreak);
+                        + " conn_streak=" + sConnStreak + " transport=" + AdbTunnel.lastTransport());
                 return "";
             } finally {
-                closeQuietly(sock);
+                if (conn != null) {
+                    conn.close();
+                }
             }
         }
     }
@@ -372,7 +488,7 @@ public final class MeterRpc {
      * <p>头部魔数/版本不可识别时，退回 {@link #readAll} 的裸流模式（读到 EOF 或超时）。
      * 读不满时置 {@link #isPartial()} 并返回已读数据，调用方须先判 partial 再解析。
      */
-    private static byte[] readFrame(InputStream in, Socket sock, int readTimeoutMs) throws IOException {
+    private static byte[] readFrame(InputStream in, MeterConn conn, int readTimeoutMs) throws IOException {
         ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
         byte[] hdr = new byte[HDR_LEN];
         if (!readFully(in, hdr, 0, HDR_LEN, bos)) {
@@ -391,7 +507,7 @@ public final class MeterRpc {
             return bos.toByteArray();
         }
         // 头已确认到帧边界，body 读超时沿用调用方给定值（长命令需更长等待）。
-        sock.setSoTimeout(Math.max(1000, readTimeoutMs));
+        conn.setReadTimeout(Math.max(1000, readTimeoutMs));
         byte[] body = new byte[bodyLen];
         readFully(in, body, 0, bodyLen, bos);
         if (!sPartial && in.available() > 0) {

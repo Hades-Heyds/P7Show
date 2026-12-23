@@ -202,6 +202,10 @@ public final class MiniMapRxService extends Service {
     private static volatile int sStaleStreak;
     private static volatile String sRemoteHost = "";
     private static volatile int sRemotePort = PORT;
+    /** beta39：ADB 隧道回退记忆（避免每次 250ms 都先直连失败一次），过期后重试直连以自动恢复。 */
+    private static volatile long sTunnelUntil = 0L;
+    private static final long TUNNEL_RETRY_DIRECT_MS = 30000L;
+    private static final long TUNNEL_MIN_POLL_MS = 800L;
     private static volatile String sRemote = "";
 
     // ---- 最新帧缓存 ----
@@ -648,6 +652,9 @@ public final class MiniMapRxService extends Service {
                 break;
             }
             long elapsed = System.currentTimeMillis() - t0;
+            /* beta39：ADB 隧道模式开一条 shell 流约 0.25s，轮询下限放宽到 800ms，避免 adbd 连接风暴 */
+            long tunnelMin = (AdbTunnel.preferAdb() || System.currentTimeMillis() < sTunnelUntil)
+                    ? TUNNEL_MIN_POLL_MS : 0L;
             long wait;
             if (rc == 0) {
                 backoff = 0L;
@@ -696,6 +703,12 @@ public final class MiniMapRxService extends Service {
                     }
                 }
             }
+            if (tunnelMin > 0) {
+                long minWait = tunnelMin - elapsed;
+                if (minWait > wait) {
+                    wait = minWait;
+                }
+            }
             sleep(wait);
             } catch (Throwable loopErr) {
                 // 兜底：任何溢出循环的异常都只让本拍失败，不允许线程退出
@@ -719,6 +732,7 @@ public final class MiniMapRxService extends Service {
         sLastPullMs = pullAt;
         sPullSeq++;
         Socket sock = null;
+        AdbTunnel.TunnelStream ts = null;
         InputStream in = null;
         try {
             // beta57（新地图链路 mmgrab）：mgrab.sh 的 HTTP 端点写法是
@@ -730,18 +744,50 @@ public final class MiniMapRxService extends Service {
             // 契约依据《仪表堆内 JPEG 取帧集成技术文档》§4.3 与 §6.1 C1~C3（短连接、一连接一帧）。
             String host = (sRemoteHost == null || sRemoteHost.length() == 0) ? DEFAULT_HOST : sRemoteHost;
             int port = sRemotePort > 0 ? sRemotePort : PORT;
-            sock = new Socket();
-            sock.setReuseAddress(true);
-            sock.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
-            sock.setSoTimeout(READ_TIMEOUT_MS);
+            /* beta39：直连被车机系统按 UID 拦截时自动改走本机 ADB shell 隧道（toybox nc）；
+             * adb 模式下强制走隧道；auto 回退后记忆 30s，避免高频轮询反复直连失败。 */
+            boolean preferTunnel = AdbTunnel.preferAdb();
+            boolean cachedTunnel = !preferTunnel && System.currentTimeMillis() < sTunnelUntil;
+            if (preferTunnel) {
+                ts = AdbTunnel.openTcp(getApplicationContext(), host, port, CONNECT_TIMEOUT_MS);
+                ts.setReadTimeout(READ_TIMEOUT_MS);
+            } else if (cachedTunnel) {
+                try {
+                    ts = AdbTunnel.openTcp(getApplicationContext(), host, port, CONNECT_TIMEOUT_MS);
+                    ts.setReadTimeout(READ_TIMEOUT_MS);
+                } catch (java.io.IOException te) {
+                    sTunnelUntil = 0L;
+                    cachedTunnel = false;
+                    ts = null;
+                }
+            }
+            if (ts == null) {
+                Socket s = new Socket();
+                try {
+                    s.setReuseAddress(true);
+                    s.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+                    s.setSoTimeout(READ_TIMEOUT_MS);
+                    sock = s;
+                } catch (java.io.IOException ce) {
+                    try { s.close(); } catch (Throwable ignore) { }
+                    if (AdbTunnel.allowed(getApplicationContext())) {
+                        ts = AdbTunnel.openTcp(getApplicationContext(), host, port, CONNECT_TIMEOUT_MS);
+                        ts.setReadTimeout(READ_TIMEOUT_MS);
+                        sTunnelUntil = System.currentTimeMillis() + TUNNEL_RETRY_DIRECT_MS;
+                        Log.i(TAG, "pull| direct blocked, use adb tunnel " + host + ":" + port);
+                    } else {
+                        throw ce;
+                    }
+                }
+            }
             // v2.3.0beta35：仪表侧供帧改为 busybox httpd（GET /frame.jpg），
             // 必须发送标准 HTTP 请求行，再按 Content-Length 读满帧体。
-            java.io.OutputStream out = sock.getOutputStream();
+            java.io.OutputStream out = sock != null ? sock.getOutputStream() : ts.getOutputStream();
             String req = "GET " + FRAME_PATH + " HTTP/1.0\r\nHost: " + host
                     + "\r\nConnection: close\r\n\r\n";
             out.write(req.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
             out.flush();
-            in = new BufferedInputStream(sock.getInputStream(), 8192);
+            in = new BufferedInputStream(sock != null ? sock.getInputStream() : ts.getInputStream(), 8192);
             String head = readHeader(in, HEAD_MAX);
             if (head == null) {
                 // 连上了但头都没读到（nc 尚未 accept / 采集端正忙）：保持上一帧，按失败短退避
@@ -902,6 +948,12 @@ public final class MiniMapRxService extends Service {
             if (in != null) {
                 try {
                     in.close();
+                } catch (Throwable ignore) {
+                }
+            }
+            if (ts != null) {
+                try {
+                    ts.close();
                 } catch (Throwable ignore) {
                 }
             }

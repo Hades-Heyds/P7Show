@@ -26,6 +26,12 @@ public class P7App extends Application {
             Log.w(TAG, "SrRuntime.init failed: " + t);
         }
         try {
+            /* beta39：初始化 ADB shell 隧道（复用本机 ADB 授权，供直连被 UID 拦截的车机回退） */
+            AdbTunnel.init(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "AdbTunnel.init failed: " + t);
+        }
+        try {
             /* beta38：一次性连接配置迁移（清理旧版隐藏连接控件遗留的错误地址/端口/账号/密码/PASV） */
             SrChejiDeployer.ensureCfgDefaults(this);
         } catch (Throwable t) {

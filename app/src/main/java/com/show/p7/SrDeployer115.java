@@ -650,6 +650,7 @@ public final class SrDeployer115 {
             String modeName = LinkFtp.modeName(mode);
             for (String[] cred : creds) {
                 FtpChannel f = new FtpChannel(host, port);
+                LinkFtp.attachTunnel(f);
                 f.setCredentials(cred[0], cred[1]);
                 f.setMode(mode);
                 f.setDataTimeout(FTP_DATA_TIMEOUT_MS);

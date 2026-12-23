@@ -99,6 +99,20 @@ public class SrChejiBridge {
         return srSetConn(host, ftpPort, user, null, pasv);
     }
 
+    /** beta39：链路传输模式查询/设置（auto=直连失败自动切 ADB 隧道；adb=强制隧道；direct=只直连）。 */
+    @JavascriptInterface
+    public String srLinkTunnel() {
+        return "{\"mode\":\"" + AdbTunnel.mode() + "\",\"last_transport\":\""
+                + AdbTunnel.lastTransport() + "\",\"last_error\":\""
+                + SrChejiDeployer.jsonEsc(AdbTunnel.lastError()) + "\"}";
+    }
+
+    @JavascriptInterface
+    public String srSetLinkTunnel(String mode) {
+        AdbTunnel.setMode(mode);
+        return srLinkTunnel();
+    }
+
     /** beta38：恢复内置默认连接参数（host/FTP 端口/账号/密码/PASV），供排障与未来 UI 按钮调用。 */
     @JavascriptInterface
     public String srResetConn() {
