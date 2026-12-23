@@ -13004,9 +13004,12 @@
           var vh = Math.max(window.innerHeight, 1);
           lx -= dpx * 2 * depth * Math.tan(fov / 2) / (zc * vh);
         }
-        // beta37 r19：七分屏 / 全屏按屏幕目标边界直接对齐真实文字包围盒——
-        //   七分屏：文字上边缘对齐「状态栏下方安全线」(target.top)；全屏：上边缘同一 top 线 + 右边缘对齐 target.rightFull（屏幕右缘留 6.5% 边距）；
+        // beta37 r20：七分屏 / 全屏按屏幕目标边界直接对齐真实文字包围盒——
+        //   七分屏：文字上边缘对齐「状态栏下方安全线」(target.top)，右缘对齐 target.right7（贴近右侧边留 2% 屏宽空隙）；
+        //   全屏：上边缘同一 top 线 + 右缘对齐 target.rightFull（右缘留 6.25% 边距，使当前最长行左缘落在红线位置）；
         //   三分屏不做此偏移（由 fitLyric3Split 按可用区间缩放右对齐）。
+        //   注意：scrCx/scrCy 必须用 .project(camera) 真实投影计算——相机存在小地图视野偏移 setViewOffset（__P7_CAM_SHIFT_PX），
+        //   直接套 p0*lx/depth 会漏掉投影矩阵 m[8] 的水平偏移（全屏 171 CSS px、七分屏 140 CSS px）。
         if (depth > 1e-4) {
           var modeNowL = '';
           try { modeNowL = (typeof getScreenMode === 'function') ? getScreenMode() : ''; } catch (eModeL) { modeNowL = ''; }
@@ -13016,21 +13019,25 @@
               var projL = camera.projectionMatrix.elements;
               var p0 = projL[0], p5 = projL[5];
               if (Math.abs(p0) > 1e-6 && Math.abs(p5) > 1e-6) {
-                var scrCx = (p0 * lx / depth * 0.5 + 0.5) * iwL;
-                var scrCy = (1 - (p5 * ly / depth * 0.5 + 0.5)) * ihL;
+                var vProjL = lyricCamLockTmp();
+                vProjL.set(lx, ly, lz).applyQuaternion(camera.quaternion).add(camera.position).project(camera);
+                var scrCx = (vProjL.x * 0.5 + 0.5) * iwL;
+                var scrCy = (1 - (vProjL.y * 0.5 + 0.5)) * ihL;
                 var hwL = Math.abs(b.sx * rel) * 0.5 * Math.abs(p0) * (iwL * 0.5) / depth;
                 var hhL = Math.abs(b.sy * rel) * 0.5 * Math.abs(p5) * (ihL * 0.5) / depth;
                 var fL = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : 0.80;
                 var tfL = (lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09;
-                var textTopL = scrCy - hhL + tfL * 2 * hhL;
-                var textRightL = scrCx + fL * hwL;
-                var tgtL = lyricTargetLayout();
-                var upPx = textTopL - tgtL.top;
-                var rightPx = (modeNowL === 'full') ? (tgtL.rightFull - textRightL) : 0;
-                var kpxL = 2 * depth * Math.tan(fov / 2) / (zc * Math.max(ihL, 1));
-                if (isFinite(kpxL) && kpxL > 0) {
-                  if (isFinite(rightPx)) lx += rightPx * kpxL;
-                  if (isFinite(upPx)) ly += upPx * kpxL;
+                if (isFinite(scrCx) && isFinite(scrCy)) {
+                  var textTopL = scrCy - hhL + tfL * 2 * hhL;
+                  var textRightL = scrCx + fL * hwL;
+                  var tgtL = lyricTargetLayout();
+                  var upPx = textTopL - tgtL.top;
+                  var rightPx = (modeNowL === 'full') ? (tgtL.rightFull - textRightL) : (tgtL.right7 - textRightL);
+                  var kpxL = 2 * depth * Math.tan(fov / 2) / (zc * Math.max(ihL, 1));
+                  if (isFinite(kpxL) && kpxL > 0) {
+                    if (isFinite(rightPx)) lx += rightPx * kpxL;
+                    if (isFinite(upPx)) ly += upPx * kpxL;
+                  }
                 }
               }
             }
@@ -13169,8 +13176,9 @@
           console.log('[LYRIC] fit3 split bounds=[' + Math.round(b.left) + ',' + Math.round(b.right) + '] f=' + fNow.toFixed(3) + ' scale=' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2) + ' rect=[' + (nr ? (Math.round(nr.cx - nr.halfW) + ',' + Math.round(nr.cx + nr.halfW) + ' x ' + Math.round(nr.cy - nr.halfH) + ',' + Math.round(nr.cy + nr.halfH)) : '?') + ']' + (nr ? (' text=[' + Math.round(nr.cx - fNow * nr.halfW) + ',' + Math.round(nr.cx + fNow * nr.halfW) + ']') : ''));
         }
       }
-      // beta37 r19：歌词屏幕目标边界——top = 状态栏下方安全线（实测对齐红线位置）；
-      //   全屏 rightFull = 屏幕右缘留 6.5% 屏宽（对齐折叠快捷按钮左侧红线）；三分屏仍按可用区间右对齐屏幕右缘。
+      // beta37 r20：歌词屏幕目标边界——top = 状态栏下方安全线（实测对齐红线位置）；
+      //   全屏 rightFull = 屏幕右缘留 6.25% 屏宽（用户红线=当前最长行左缘，右对齐后左缘恰落红线）；
+      //   七分屏 right7 = 屏幕右缘留 2% 屏宽（贴近右侧边并留一点空隙）；三分屏仍按可用区间右对齐屏幕右缘。
       function lyricTargetLayout() {
         var iw = window.innerWidth || 0, ih = window.innerHeight || 0;
         var sb = 0;
@@ -13183,8 +13191,9 @@
         if (!(sb > 0)) sb = ih * 0.088;
         return {
           top: Math.round(sb + Math.max(8, ih * 0.012)),
-          rightFull: Math.round(iw - iw * 0.065),
-          rightMargin: Math.round(iw * 0.065)
+          rightFull: Math.round(iw - iw * 0.0625),
+          right7: Math.round(iw - Math.max(24, iw * 0.02)),
+          rightMargin: Math.round(iw * 0.0625)
         };
       }
       window.__p7LyricInfo = function () {
@@ -13853,9 +13862,10 @@
           // beta36 r9：三分屏右侧直接对齐屏幕右缘（快捷按钮可收起隐藏，不再让位），左缘仍不越过导航卡片右缘
           rightEdge = iw - Math.max(2, Math.round(iw * 0.004));
         }
-        // beta37 r19：固定歌词同口径——七分屏/全屏顶边对齐状态栏下方安全线；全屏右缘对齐 target.rightFull
+        // beta37 r20：固定歌词同口径——七分屏/全屏顶边对齐状态栏下方安全线；全屏右缘对齐 target.rightFull，七分屏右缘对齐 target.right7
         var tgtF = lyricTargetLayout();
         if (modeNow === 'full') rightEdge = tgtF.rightFull;
+        else if (modeNow === '7') rightEdge = tgtF.right7;
         var panelW = Math.min(maxW, Math.max(minW, rightEdge - Math.round(iw * 0.02)));
         if (modeNow === '13') panelW = Math.max(120, Math.min(maxW, rightEdge - leftBound));
         var fontPx = Math.max(10, Math.round(ih * LYRIC_FIXED_FONT_PCT)); // 屏高 2.5%
