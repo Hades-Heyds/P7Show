@@ -141,7 +141,8 @@ android {
         // v2.3.0beta40 r2: 三分屏歌词——①小地图关闭时也按 __P7_MINI_VISW（开启时的可见宽度）预留左界，歌词大小与开启小地图时一致，不再左扩压时速/时钟；②歌词模块整体下移，首行文字上边缘对齐时速模块（#gearSpeedWrap，回退 #rangeModule）下边缘（top13=gearSpeedWrap.bottom）；固定 2D 同步 fixedTop=top13；七分屏/全屏不变；versionCode 438
         // v2.3.0beta40 r3: 三分屏小地图左界预留兜底——新增 minimapReserveWidth13()（__P7_MINI_VISW 未测量时按 minimap measure() 同公式估算，当前 350 CSS），关闭小地图时歌词仍保持开启时大小（text=[385,914]）且首行上缘对齐时速模块下缘 215；versionCode 439
         // v2.3.0beta41: 地图链路部署兼容「仪表 FTP 拒绝写 /data/local/tmp（STOR 553）」——新增 sr/ 暂存回退：直写 local/tmp 仅写入阶段异常时，改传 /data/sr/mmlink.sh、mgrab.sh 并 SIZE+RETR MD5 校验，再用 30510 短命令 mv 搬入 /data/local/tmp（38B/37B，均≤40B；mkdir /data/sr 17B），mv 后以 mmlink c（sh=1 syn=1）与 mmlink i（vb/vm 对账）验证；remove 增 30510 rm 脚本本体兜底（27B/28B）并清 sr/ 暂存；statusText/selfTest 不再依赖 FTP SIZE 判在位，真实 FTP 错误写入 sLastFtpError（区分连接失败与 STOR 553 拒绝）；普通车直写路径不变，仅同配置 STOR 异常后记忆走暂存；versionCode 440
-        versionCode 440
+        // v2.3.0beta41 r2: 部署前先探目录、缺失先补建——MmRpcDeployer.deploy 开头经 Mm7.ensureTmpDir() 用 30510 短命令 ls -d /data/local/tmp（21B）探测，无 stdout 即判缺失，发 mkdir -p /data/local/tmp（24B）并复探确认；stage 回退分支同法探 /data/sr（ls -d 14B）缺失再 mkdir -p /data/sr（17B）；全部单条 ≤40B 走 LinkCmd 闸门（串行 ≥3s/失败不重试），探测异常不阻断 FTP 尝试；部署日志新增 dir| 行与 stage 目录说明；versionCode 441
+        versionCode 441
         versionName "2.3.0beta41"
     }
 

@@ -385,10 +385,17 @@ public final class MmRpcDeployer {
         r.bootBlockGone = true;
         r.ecluster = "none";
 
+        // ⓪ beta41 r2：先探 /data/local/tmp 是否存在，缺失先 30510 mkdir -p 补建再部署
+        //    （ls -d 21B / mkdir -p 24B，均单条短命令走 LinkCmd 串行闸门；结果写部署日志）
+        r.add("dir| " + Mm7.ensureTmpDir());
+
         // ① 先投控制脚本 mmlink.sh（只放文件不执行，FTP 2221 + SIZE/RETR 校验）
         boolean linkOk = Mm7.pushLink(ctx);
         r.add("link| push " + Mm7.ASSET_LINK + " via " + Mm7.lastPushMode()
                 + " -> " + (linkOk ? "OK" : "FAIL"));
+        if ("stage".equals(Mm7.lastPushMode())) {
+            r.add("dir| " + Mm7.lastStageDirNote());
+        }
         if (!linkOk) {
             r.ok = false;
             r.stage = "link";

@@ -68,8 +68,14 @@ public final class Mm7 {
     /** 30510 短命令：把暂存脚本搬入 /data/local/tmp（38B / 37B，均 ≤40B；mv 同时清掉 sr/ 暂存）。 */
     public static final String CMD_STAGE_MOVE_LINK = "mv /data/sr/mmlink.sh /data/local/tmp/";
     public static final String CMD_STAGE_MOVE_GRAB = "mv /data/sr/mgrab.sh /data/local/tmp/";
-    /** 30510 短命令：确保暂存目录存在（17B；SR 部署已用同一条命令建 /data/sr，安全）。 */
-    public static final String CMD_STAGE_MKDIR = "mkdir -p /data/sr";
+    /** 运行期目录 / 暂存目录（30510 视角）。 */
+    public static final String DIR_TMP = "/data/local/tmp";
+    public static final String DIR_SR = "/data/sr";
+    /** beta41 r2：部署前目录探测（ls -d）与缺失补建（mkdir -p）短命令，均 ≤40B、单条不串联。 */
+    public static final String CMD_LS_TMP = "ls -d " + DIR_TMP;        // 21B
+    public static final String CMD_MKDIR_TMP = "mkdir -p " + DIR_TMP;  // 24B
+    public static final String CMD_LS_SR = "ls -d " + DIR_SR;          // 14B
+    public static final String CMD_MKDIR_SR = "mkdir -p " + DIR_SR;    // 17B
     /** 30510 视角的绝对路径。 */
     public static final String SH = "/data/local/tmp/mgrab.sh";
     /** 控制脚本在仪表的落点。 */
@@ -148,6 +154,8 @@ public final class Mm7 {
     private static volatile String sFtpStageKey = "";
     /** beta41：最近一次 mmlink.sh 投送实际路径：direct（直写 local/tmp）/ stage（sr/ 暂存 + mv）。 */
     private static volatile String sLastPushMode = "";
+    /** beta41 r2：最近一次 /data/sr 探测/补建结果（部署日志展示；/data/local/tmp 结果由 ensureTmpDir 直接返回）。 */
+    private static volatile String sLastStageDirNote = "";
 
     private Mm7() {
     }
@@ -178,6 +186,17 @@ public final class Mm7 {
     public static String lastPushMode() {
         String m = sLastPushMode;
         return m == null ? "" : m;
+    }
+
+    /** beta41 r2：最近一次 /data/sr 探测/补建结果（仅 stage 路径会写）。 */
+    public static String lastStageDirNote() {
+        String m = sLastStageDirNote;
+        return m == null ? "" : m;
+    }
+
+    /** beta41 r2：部署前探测 /data/local/tmp，缺失则由 30510 短命令 mkdir -p 补建（返回部署日志说明）。 */
+    public static String ensureTmpDir() {
+        return ensureDir(DIR_TMP, CMD_LS_TMP, CMD_MKDIR_TMP);
     }
 
     // ------------------------------------------------------------------ 基础工具
@@ -678,8 +697,8 @@ public final class Mm7 {
             /* STOR 阶段异常（如 553）：本配置后续投送直接走 sr/ 暂存 */
             sFtpStageSr = true;
         }
-        String stageErr = pushLinkViaStage(data, want);
         sLastPushMode = "stage";
+        String stageErr = pushLinkViaStage(data, want);
         if (stageErr == null) {
             sLastFtpError = "";
             Log.i(TAG, "pushLink stage " + data.length + "B md5=" + want + " -> true"
@@ -811,12 +830,8 @@ public final class Mm7 {
      * /data/local/tmp/，再用 {@code sh /data/local/tmp/mmlink.sh c}（30B）确认 sh=1 syn=1。
      */
     private static String pushLinkViaStage(byte[] data, String want) {
-        /* 先确保 /data/sr 存在：短命令 mkdir（17B，无 stdout 属正常；失败不重试，由后续上传暴露） */
-        try {
-            LinkCmd.execShort(CMD_STAGE_MKDIR);
-        } catch (Throwable t) {
-            Log.w(TAG, "pushLink stage mkdir skipped: " + t);
-        }
+        /* beta41 r2：先探 /data/sr，缺失再 mkdir -p 补建并复查（ls -d 14B / mkdir 17B，均单条短命令） */
+        sLastStageDirNote = ensureDir(DIR_SR, CMD_LS_SR, CMD_MKDIR_SR);
         String upErr = ftpStageUpload(FTP_STAGE_LINK, data, want);
         if (upErr != null) {
             return upErr;
@@ -894,6 +909,79 @@ public final class Mm7 {
         }
         String m = t.getMessage();
         return m == null || m.length() == 0 ? String.valueOf(t) : m;
+    }
+
+    /**
+     * beta41 r2：部署前目录探测 + 缺失补建。
+     *
+     * <p>严格红线：探测用 {@code ls -d <dir>}（21B / 14B），补建用 {@code mkdir -p <dir>}（24B / 17B），
+     * 均为 30510 单条短命令，走 {@link LinkCmd#execShort} 统一闸门（≤40B、串行 ≥3s、失败不重试）。
+     * 只按 RPC 是否拿到完整回包区分「30510 异常（未知，跳过补建）」与「命令已执行但无 stdout（目录缺失）」；
+     * 补建后再探测一次确认。本方法只给部署日志/排障用，任何异常都不阻断后续 FTP 尝试。
+     *
+     * @return 一行说明：exists / missing→mkdir ok / unconfirmed / probe-unknown
+     */
+    private static String ensureDir(String path, String lsCmd, String mkdirCmd) {
+        LinkCmd.R p;
+        try {
+            p = LinkCmd.execShort(lsCmd);
+        } catch (Throwable t) {
+            return "探测 " + path + " 被拒：" + errText(t) + "（跳过补建，继续部署）";
+        }
+        if (p == null || p.err.length() > 0 || p.partial || p.rawLen < MeterRpc.HDR_LEN + 1) {
+            String why = p == null ? "null" : (p.err.length() > 0 ? p.err : ("raw=" + p.rawLen));
+            return "探测 " + path + " 未知（30510 异常：" + why + "，跳过补建继续部署）";
+        }
+        String out = p.out == null ? "" : p.out.trim();
+        if (dirProbeExists(out, path)) {
+            Log.i(TAG, "ensureDir " + path + " exists (ls=[" + LinkCmd.oneLine(out) + "])");
+            return path + " 已存在（ls 探测）";
+        }
+        LinkCmd.R m;
+        try {
+            m = LinkCmd.execShort(mkdirCmd);
+        } catch (Throwable t) {
+            return path + " 缺失，补建命令被拒：" + errText(t);
+        }
+        LinkCmd.R v;
+        try {
+            v = LinkCmd.execShort(lsCmd);
+        } catch (Throwable t) {
+            return path + " 缺失，已下发补建 [" + mkdirCmd + "]；复查被拒：" + errText(t);
+        }
+        String vout = v == null || v.out == null ? "" : v.out.trim();
+        boolean vvalid = v != null && v.err.length() == 0 && !v.partial
+                && v.rawLen >= MeterRpc.HDR_LEN + 1;
+        if (vvalid && dirProbeExists(vout, path)) {
+            Log.i(TAG, "ensureDir " + path + " missing -> created ok (mkdir=[" + mkdirCmd + "] ls=["
+                    + LinkCmd.oneLine(vout) + "])");
+            return path + " 缺失，已补建成功（mkdir [" + mkdirCmd + "]，复查 ls=["
+                    + LinkCmd.oneLine(vout) + "]）";
+        }
+        String merr = m == null ? "null" : (m.err.length() > 0 ? m.err : "no-output");
+        String verr = v == null ? "null" : (v.err.length() > 0 ? v.err : ("raw=" + v.rawLen));
+        Log.w(TAG, "ensureDir " + path + " missing -> mkdir unconfirmed (mkdir=" + merr
+                + " challenge ls=" + verr + " out=[" + LinkCmd.oneLine(vout) + "])");
+        return path + " 缺失，补建未确认（mkdir [" + mkdirCmd + "] rpc=" + merr
+                + "；复查 ls=[" + LinkCmd.oneLine(vout) + "] rpc=" + verr + "）";
+    }
+
+    /** ls -d <path> 回包判定：存在时 stdout 首行为路径本身；错误字样/空输出均判不存在。 */
+    private static boolean dirProbeExists(String out, String path) {
+        if (out == null) {
+            return false;
+        }
+        String s = out.trim();
+        if (s.length() == 0) {
+            return false;
+        }
+        if (s.contains("No such file") || s.contains("not found")
+                || s.contains("Permission denied") || s.contains("cannot access")) {
+            return false;
+        }
+        int nl = s.indexOf('\n');
+        String first = (nl >= 0 ? s.substring(0, nl) : s).trim();
+        return first.equals(path) || first.startsWith(path + " ") || first.contains(path);
     }
 
     public static MmRpcDeployer.Result deploy(Context ctx, String host) {
