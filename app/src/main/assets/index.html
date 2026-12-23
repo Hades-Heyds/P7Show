@@ -12732,6 +12732,7 @@
       var lyricCtx3D = null;
       var lyricTex3D = null;
       var lyric3DTextFrac = 0;   // beta36 r9：当前画面最长一行文字宽度占画布宽度的比例（drawLyricSprite3D 每帧写入），供三分屏按真实文字右缘对齐屏幕右侧
+      var lyric3DTopFrac = 0;    // beta36 r11(beta37 r19)：首行文字上边缘占画布高度的比例（drawLyricSprite3D 每帧写入），供七分屏/全屏按真实文字上缘对齐目标线
       // v2.2.25-beta29：3D 歌词横向宽度缩为 beta28 的 0.8 倍（等比，不压扁文字）
       //  1) 画布宽度同步收窄：1024 * 0.8 = 819px，高度仍 512px（字号/行高都按 H 的百分比算，字号与行高比例完全不变）
       //  2) 精灵平面宽度同步 ×0.8（2.4 -> 1.92，高度仍 1.2），平面宽高比 1.6:1 与画布 819:512（1.5996:1）一致，
@@ -13003,14 +13004,36 @@
           var vh = Math.max(window.innerHeight, 1);
           lx -= dpx * 2 * depth * Math.tan(fov / 2) / (zc * vh);
         }
-        // beta36 r18：按分屏状态微调歌词屏幕位置——七分屏整体上移；全屏上移并往屏幕右侧移动（CSS 像素换算相机本地 x/y）
-        var moff = lyricModeOffsetPx();
-        if ((moff.up || moff.right) && depth > 1e-4) {
-          var vh2 = Math.max(window.innerHeight, 1);
-          var kpx = 2 * depth * Math.tan(fov / 2) / (zc * vh2);
-          if (isFinite(kpx) && kpx > 0) {
-            lx += moff.right * kpx;
-            ly += moff.up * kpx;
+        // beta37 r19：七分屏 / 全屏按屏幕目标边界直接对齐真实文字包围盒——
+        //   七分屏：文字上边缘对齐「状态栏下方安全线」(target.top)；全屏：上边缘同一 top 线 + 右边缘对齐 target.rightFull（屏幕右缘留 6.5% 边距）；
+        //   三分屏不做此偏移（由 fitLyric3Split 按可用区间缩放右对齐）。
+        if (depth > 1e-4) {
+          var modeNowL = '';
+          try { modeNowL = (typeof getScreenMode === 'function') ? getScreenMode() : ''; } catch (eModeL) { modeNowL = ''; }
+          if (modeNowL === '7' || modeNowL === 'full') {
+            var iwL = window.innerWidth || 0, ihL = window.innerHeight || 0;
+            if (iwL > 10 && ihL > 10) {
+              var projL = camera.projectionMatrix.elements;
+              var p0 = projL[0], p5 = projL[5];
+              if (Math.abs(p0) > 1e-6 && Math.abs(p5) > 1e-6) {
+                var scrCx = (p0 * lx / depth * 0.5 + 0.5) * iwL;
+                var scrCy = (1 - (p5 * ly / depth * 0.5 + 0.5)) * ihL;
+                var hwL = Math.abs(b.sx * rel) * 0.5 * Math.abs(p0) * (iwL * 0.5) / depth;
+                var hhL = Math.abs(b.sy * rel) * 0.5 * Math.abs(p5) * (ihL * 0.5) / depth;
+                var fL = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : 0.80;
+                var tfL = (lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09;
+                var textTopL = scrCy - hhL + tfL * 2 * hhL;
+                var textRightL = scrCx + fL * hwL;
+                var tgtL = lyricTargetLayout();
+                var upPx = textTopL - tgtL.top;
+                var rightPx = (modeNowL === 'full') ? (tgtL.rightFull - textRightL) : 0;
+                var kpxL = 2 * depth * Math.tan(fov / 2) / (zc * Math.max(ihL, 1));
+                if (isFinite(kpxL) && kpxL > 0) {
+                  if (isFinite(rightPx)) lx += rightPx * kpxL;
+                  if (isFinite(upPx)) ly += upPx * kpxL;
+                }
+              }
+            }
           }
         }
         var v = lyricCamLockTmp();
@@ -13037,14 +13060,30 @@
         // 隐藏后不遮挡；可见时也不影响歌词完整显示。放大后可用宽度约 627 CSS（原 523），歌词比 r7/r8 再大约 25%。
         var right = iw - Math.max(2, Math.round(iw * 0.004));
         var left = gapX, refRight = 0;
+        // beta37 r19：左界取「左侧信息区」各可见块的最右缘——导航卡片（导航中）、时钟（可见时）、小地图卡片（开启时）；
+        //   三分屏歌词文字左缘不得越过它们（避免压到导航卡/小地图），右界保持不变仍对齐屏幕右缘。
         var card = document.getElementById('navCard');
         if (card && document.body && document.body.classList.contains('nav-card-on')) {
           var cr = card.getBoundingClientRect();
-          if (cr && cr.width > 8 && cr.height > 8) refRight = Math.round(cr.right);
+          if (cr && cr.width > 8 && cr.height > 8) refRight = Math.max(refRight, Math.round(cr.right));
         }
-        if (!(refRight > 0)) {
-          var clk = document.getElementById('clock');
-          if (clk) { var kr = clk.getBoundingClientRect(); if (kr && kr.width > 8 && kr.height > 8) refRight = Math.round(kr.right); }
+        var clk = document.getElementById('clock');
+        if (clk) {
+          var kcs = window.getComputedStyle ? window.getComputedStyle(clk) : null;
+          var kVis = !kcs || (kcs.display !== 'none' && kcs.visibility !== 'hidden');
+          if (kVis) {
+            var kr = clk.getBoundingClientRect();
+            if (kr && kr.width > 8 && kr.height > 8) refRight = Math.max(refRight, Math.round(kr.right));
+          }
+        }
+        var mmEls = [document.getElementById('mmCard'), document.getElementById('mmStage')];
+        for (var mi = 0; mi < mmEls.length; mi++) {
+          var mmEl = mmEls[mi];
+          if (!mmEl) continue;
+          var mcs = window.getComputedStyle ? window.getComputedStyle(mmEl) : null;
+          if (mcs && (mcs.display === 'none' || mcs.visibility === 'hidden')) continue;
+          var mr = mmEl.getBoundingClientRect();
+          if (mr && mr.width > 8 && mr.height > 8) refRight = Math.max(refRight, Math.round(mr.right));
         }
         if (refRight > 0) left = Math.max(left, refRight + gapX);
         if (right - left < 120) right = Math.min(iw - 4, left + 120);
@@ -13130,24 +13169,35 @@
           console.log('[LYRIC] fit3 split bounds=[' + Math.round(b.left) + ',' + Math.round(b.right) + '] f=' + fNow.toFixed(3) + ' scale=' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2) + ' rect=[' + (nr ? (Math.round(nr.cx - nr.halfW) + ',' + Math.round(nr.cx + nr.halfW) + ' x ' + Math.round(nr.cy - nr.halfH) + ',' + Math.round(nr.cy + nr.halfH)) : '?') + ']' + (nr ? (' text=[' + Math.round(nr.cx - fNow * nr.halfW) + ',' + Math.round(nr.cx + fNow * nr.halfW) + ']') : ''));
         }
       }
-      // beta36 r18：按分屏状态微调歌词位置（单位 CSS 像素，屏幕右/上为正）：
-      //   七分屏（mode '7'）：整体再上移 3.5% 屏高；全屏（mode 'full'）：上移 5% 屏高 + 右移 5% 屏宽；三分屏由 fitLyric3Split 单独适配（0 偏移）
-      function lyricModeOffsetPx() {
-        var mode = '';
-        try { mode = (typeof getScreenMode === 'function') ? getScreenMode() : ''; } catch (e) { mode = ''; }
+      // beta37 r19：歌词屏幕目标边界——top = 状态栏下方安全线（实测对齐红线位置）；
+      //   全屏 rightFull = 屏幕右缘留 6.5% 屏宽（对齐折叠快捷按钮左侧红线）；三分屏仍按可用区间右对齐屏幕右缘。
+      function lyricTargetLayout() {
         var iw = window.innerWidth || 0, ih = window.innerHeight || 0;
-        if (mode === '7') return { up: Math.round(ih * 0.035), right: 0 };
-        if (mode === 'full') return { up: Math.round(ih * 0.05), right: Math.round(iw * 0.05) };
-        return { up: 0, right: 0 };
+        var sb = 0;
+        try {
+          if (window.AndroidAudioBridge && typeof window.AndroidAudioBridge.getStatusBarHeight === 'function') {
+            var s = parseInt(window.AndroidAudioBridge.getStatusBarHeight(), 10);
+            if (s > 0) sb = s / (window.devicePixelRatio || 1);
+          }
+        } catch (eSt) { sb = 0; }
+        if (!(sb > 0)) sb = ih * 0.088;
+        return {
+          top: Math.round(sb + Math.max(8, ih * 0.012)),
+          rightFull: Math.round(iw - iw * 0.065),
+          rightMargin: Math.round(iw * 0.065)
+        };
       }
       window.__p7LyricInfo = function () {
         var r = (typeof lyricSpriteScreenInfo === 'function') ? lyricSpriteScreenInfo() : null;
         var mode = '';
         try { mode = getScreenMode(); } catch (e) { mode = ''; }
+        var f = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : 0.80;
+        var tf = (lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09;
         return {
-          mode: mode, iw: window.innerWidth, ih: window.innerHeight, off: lyricModeOffsetPx(),
+          mode: mode, iw: window.innerWidth, ih: window.innerHeight, target: lyricTargetLayout(),
           fixed: !!lyricFixedMode, camLock: !!(lyricCamLock && lyricCamLockBase),
-          rect: r ? [Math.round(r.cx - r.halfW), Math.round(r.cx + r.halfW), Math.round(r.cy - r.halfH), Math.round(r.cy + r.halfH)] : null
+          rect: r ? [Math.round(r.cx - r.halfW), Math.round(r.cx + r.halfW), Math.round(r.cy - r.halfH), Math.round(r.cy + r.halfH)] : null,
+          text: r ? [Math.round(r.cx - f * r.halfW), Math.round(r.cx + f * r.halfW), Math.round(r.cy - r.halfH + tf * 2 * r.halfH), Math.round(r.cy + r.halfH)] : null
         };
       };
       /** animate 每帧刷新：锁定生效时按当前相机姿态重算歌词位置（拖动中不覆盖，交由拖动逻辑写位置） */
@@ -13299,6 +13349,7 @@
           // 避免无歌词期间走全量 Box3 遍历导致真机卡顿。
           lyricSprite3D.visible = true;
           lyric3DTextFrac = 0;
+          lyric3DTopFrac = 0;
           if (lyricTex3D) lyricTex3D.needsUpdate = true;
           return;
         }
@@ -13378,6 +13429,10 @@
             ctx.font = (item.isActive ? '500 ' : '300 ') + (item.isActive ? fontActive : fontNormal) + 'px ' + fontFamily;
             if (ctx.measureText) { var _tw = ctx.measureText(lText).width; if (_tw > maxTextW) maxTextW = _tw; }
             var lY = baseY + (rowIdx + 0.5) * rowH;
+            if (rowIdx === 0 && H > 0) {
+              var _fpx0 = item.isActive ? fontActive : fontNormal;
+              lyric3DTopFrac = (lY - _fpx0 * 0.5) / H;
+            }
             if (item.isActive) {
               // beta73：daylight = 深色字 + 白色柔和阴影；twilight = 白色字 + 灰黑柔和阴影（取消描边）；
               // 其余场景维持白字 + 黑色投影
@@ -13798,9 +13853,9 @@
           // beta36 r9：三分屏右侧直接对齐屏幕右缘（快捷按钮可收起隐藏，不再让位），左缘仍不越过导航卡片右缘
           rightEdge = iw - Math.max(2, Math.round(iw * 0.004));
         }
-        // beta36 r18：固定歌词同步分屏微调（七分屏/全屏上移；全屏右移）
-        var moffF = lyricModeOffsetPx();
-        if (modeNow === 'full' && moffF.right) rightEdge = Math.min(iw - 4, rightEdge + moffF.right);
+        // beta37 r19：固定歌词同口径——七分屏/全屏顶边对齐状态栏下方安全线；全屏右缘对齐 target.rightFull
+        var tgtF = lyricTargetLayout();
+        if (modeNow === 'full') rightEdge = tgtF.rightFull;
         var panelW = Math.min(maxW, Math.max(minW, rightEdge - Math.round(iw * 0.02)));
         if (modeNow === '13') panelW = Math.max(120, Math.min(maxW, rightEdge - leftBound));
         var fontPx = Math.max(10, Math.round(ih * LYRIC_FIXED_FONT_PCT)); // 屏高 2.5%
@@ -13811,7 +13866,7 @@
         try { vehTop = vehBtn ? Math.round(vehBtn.getBoundingClientRect().top) : 0; } catch (e) { vehTop = 0; }
         // 按钮未挂载/隐藏（rect 全 0）时回退旧口径：max(屏高 5%, 状态栏安全区 + 4)
         var fixedTop = vehTop > 0 ? vehTop : Math.max(Math.round(ih * 0.05), Math.round(sbCss) + 4);
-        if (moffF.up) fixedTop = Math.max(Math.round(sbCss) + 6, fixedTop - moffF.up);
+        if (modeNow === '7' || modeNow === 'full') fixedTop = Math.max(Math.round(sbCss) + 6, tgtF.top);
         // 布局缓存键：beta29 起加入基准标记 veh（顶边基准由设置按钮换为车辆状态按钮），基准变更时自动失效重算
         var key = 'veh|' + iw + 'x' + ih + 'x' + rightEdge + 'x' + fontPx + 'x' + fixedTop + 'x' + panelW + 'x' + leftBound;
         if (!force && key === lyricFixedLayoutKey) return;
