@@ -140,8 +140,9 @@ android {
         // v2.3.0beta40: 歌词位置与 daylight 对比度——①七分屏：正在播放行上边缘对齐折叠/展开按钮下边缘，文字右缘对齐按钮左缘（lyric3DActiveTopFrac + lyricBtnMetrics/lyricTargetLayout top7/right7）；②三分屏：正在播放行上边缘对齐按钮下边缘（fitLyric3Split cyNew 按 activeTop 对齐 top13，横向缩放/右对齐不变）；③daylight 加深字体对比：--lyric-color #3c4048→#101319、--lyric-color-dim rgba(16,19,25,0.88)，3D 当前/普通行白色光晕收窄（0.28/0.26em→0.18em、alpha 0.9/0.8→0.6/0.5），普通行不透明度 0.78→0.90、边缘衰减 0.22→0.15；全屏位置不变；__p7LyricInfo 增加 activeTop/activeTopFrac；versionCode 437
         // v2.3.0beta40 r2: 三分屏歌词——①小地图关闭时也按 __P7_MINI_VISW（开启时的可见宽度）预留左界，歌词大小与开启小地图时一致，不再左扩压时速/时钟；②歌词模块整体下移，首行文字上边缘对齐时速模块（#gearSpeedWrap，回退 #rangeModule）下边缘（top13=gearSpeedWrap.bottom）；固定 2D 同步 fixedTop=top13；七分屏/全屏不变；versionCode 438
         // v2.3.0beta40 r3: 三分屏小地图左界预留兜底——新增 minimapReserveWidth13()（__P7_MINI_VISW 未测量时按 minimap measure() 同公式估算，当前 350 CSS），关闭小地图时歌词仍保持开启时大小（text=[385,914]）且首行上缘对齐时速模块下缘 215；versionCode 439
-        versionCode 439
-        versionName "2.3.0beta40"
+        // v2.3.0beta41: 地图链路部署兼容「仪表 FTP 拒绝写 /data/local/tmp（STOR 553）」——新增 sr/ 暂存回退：直写 local/tmp 仅写入阶段异常时，改传 /data/sr/mmlink.sh、mgrab.sh 并 SIZE+RETR MD5 校验，再用 30510 短命令 mv 搬入 /data/local/tmp（38B/37B，均≤40B；mkdir /data/sr 17B），mv 后以 mmlink c（sh=1 syn=1）与 mmlink i（vb/vm 对账）验证；remove 增 30510 rm 脚本本体兜底（27B/28B）并清 sr/ 暂存；statusText/selfTest 不再依赖 FTP SIZE 判在位，真实 FTP 错误写入 sLastFtpError（区分连接失败与 STOR 553 拒绝）；普通车直写路径不变，仅同配置 STOR 异常后记忆走暂存；versionCode 440
+        versionCode 440
+        versionName "2.3.0beta41"
     }
 
     buildTypes {

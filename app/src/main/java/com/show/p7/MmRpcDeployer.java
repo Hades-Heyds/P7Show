@@ -387,14 +387,15 @@ public final class MmRpcDeployer {
 
         // ① 先投控制脚本 mmlink.sh（只放文件不执行，FTP 2221 + SIZE/RETR 校验）
         boolean linkOk = Mm7.pushLink(ctx);
-        r.add("link| push " + Mm7.ASSET_LINK + " -> " + (linkOk ? "OK" : "FAIL"));
+        r.add("link| push " + Mm7.ASSET_LINK + " via " + Mm7.lastPushMode()
+                + " -> " + (linkOk ? "OK" : "FAIL"));
         if (!linkOk) {
             r.ok = false;
             r.stage = "link";
             r.reason = Mm7.ERR_FTP;
             String ferr = Mm7.lastFtpError();
             r.msg = "控制脚本 mmlink.sh 投送失败（仪表 FTP " + Mm7.host() + ":" + Mm7.ftpPortNow()
-                    + " 不可用" + (ferr.length() > 0 ? ("：" + ferr) : "") + "），部署中止";
+                    + (ferr.length() > 0 ? ("：" + ferr) : " 不可用") + "），部署中止";
             r.mapWhy = "no_ctl";
             r.mapWhyText = "仪表侧没有 mmlink.sh，无法执行任何链路动作";
             return r;

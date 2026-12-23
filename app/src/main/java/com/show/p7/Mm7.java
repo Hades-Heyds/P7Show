@@ -55,12 +55,30 @@ public final class Mm7 {
     public static final String FTP_LINK_TMP = FTP_DIR + "/mmlink.new";
     public static final String FTP_PID = "local/tmp/mgrab/mgrab.pid";
     public static final String FTP_LOG = "local/tmp/mgrab/mgrab.log";
+    /**
+     * v2.3.0beta41：FTP 拒绝写 /data/local/tmp（车友车 STOR 回 553）时的暂存目录。
+     *
+     * <p>仪表简化 FTP 服务只放行 /data/sr（SR 部署已证明可写）；地图运行期文件仍落在
+     * /data/local/tmp，FTP 先把脚本暂存到 {FTP_STAGE_DIR}/，再由 30510 短命令 mv 搬过去：
+     * 搬移成功即离开 sr/，不在 SR 目录长期留地图文件；mv 失败/删除时由 remove 兜底清暂存件。
+     */
+    public static final String FTP_STAGE_DIR = "sr";
+    public static final String FTP_STAGE_LINK = FTP_STAGE_DIR + "/mmlink.sh";
+    public static final String FTP_STAGE_GRAB = FTP_STAGE_DIR + "/mgrab.sh";
+    /** 30510 短命令：把暂存脚本搬入 /data/local/tmp（38B / 37B，均 ≤40B；mv 同时清掉 sr/ 暂存）。 */
+    public static final String CMD_STAGE_MOVE_LINK = "mv /data/sr/mmlink.sh /data/local/tmp/";
+    public static final String CMD_STAGE_MOVE_GRAB = "mv /data/sr/mgrab.sh /data/local/tmp/";
+    /** 30510 短命令：确保暂存目录存在（17B；SR 部署已用同一条命令建 /data/sr，安全）。 */
+    public static final String CMD_STAGE_MKDIR = "mkdir -p /data/sr";
     /** 30510 视角的绝对路径。 */
     public static final String SH = "/data/local/tmp/mgrab.sh";
     /** 控制脚本在仪表的落点。 */
     public static final String LINK = "/data/local/tmp/mmlink.sh";
     public static final String PID = "/data/local/tmp/mgrab/mgrab.pid";
     public static final String LOG = "/data/local/tmp/mgrab/mgrab.log";
+    /** 30510 短命令：FTP 拒绝写 local/tmp 时也能删除脚本本体（27B / 28B）。 */
+    public static final String CMD_RM_GRAB = "rm " + SH;
+    public static final String CMD_RM_LINK = "rm " + LINK;
 
     /**
      * 脚本位置参数（mgrab.sh）：<b>必须带子命令 {@code serve}</b>。
@@ -125,6 +143,11 @@ public final class Mm7 {
     private static volatile boolean sFtpPasv = true;
     /** beta38：最近一次 FTP 连接失败原因（供部署结果与日志显示实际 host:port / 失败类型，不再只写「FTP 2221 不可用」）。 */
     private static volatile String sLastFtpError = "";
+    /** beta41：本 FTP 配置下直写 local/tmp 已被拒（如 553），后续投送直接走 sr/ 暂存 + 30510 mv。 */
+    private static volatile boolean sFtpStageSr = false;
+    private static volatile String sFtpStageKey = "";
+    /** beta41：最近一次 mmlink.sh 投送实际路径：direct（直写 local/tmp）/ stage（sr/ 暂存 + mv）。 */
+    private static volatile String sLastPushMode = "";
 
     private Mm7() {
     }
@@ -140,9 +163,21 @@ public final class Mm7 {
             sFtpUser = SrChejiDeployer.cfgFtpUser(ctx);
             sFtpPass = SrChejiDeployer.cfgFtpPass(ctx);
             sFtpPasv = SrChejiDeployer.cfgPasv(ctx);
+            /* beta41：连接参数变化时重置暂存回退记忆（同一台车一次部署内 pushLink→deploy 共享） */
+            String key = sHost + ":" + sFtpPort + ":" + sFtpUser + ":" + sFtpPass + ":" + sFtpPasv;
+            if (!key.equals(sFtpStageKey)) {
+                sFtpStageKey = key;
+                sFtpStageSr = false;
+            }
         } catch (Throwable ignore) {
             // 保持默认值
         }
+    }
+
+    /** beta41：最近一次 mmlink.sh 投送路径（direct / stage），供部署日志与现场排查。 */
+    public static String lastPushMode() {
+        String m = sLastPushMode;
+        return m == null ? "" : m;
     }
 
     // ------------------------------------------------------------------ 基础工具
@@ -618,56 +653,247 @@ public final class Mm7 {
         byte[] data = assetBytes(ctx, ASSET_LINK);
         if (data == null || data.length < 512) {
             Log.w(TAG, "asset " + ASSET_LINK + " missing/short");
+            sLastFtpError = "内置资产 assets/" + ASSET_LINK + " 缺失或过短";
+            sLastPushMode = "";
             return false;
         }
         String want = md5Hex(data);
+        String directErr = "";
+        if (!sFtpStageSr) {
+            PushRes pr = ftpDirect(FTP_LINK_TMP, FTP_LINK, data, want);
+            if (pr.ok) {
+                sLastPushMode = "direct";
+                sLastFtpError = "";
+                Log.i(TAG, "pushLink direct " + data.length + "B md5=" + want + " -> true");
+                return true;
+            }
+            directErr = pr.err;
+            Log.w(TAG, "pushLink direct fail: " + directErr);
+            if (!pr.stageWorthy) {
+                /* FTP 连不上或校验不一致：不是 local/tmp 写入被拒，不切暂存（避免无意义重试） */
+                sLastPushMode = "direct";
+                sLastFtpError = directErr;
+                return false;
+            }
+            /* STOR 阶段异常（如 553）：本配置后续投送直接走 sr/ 暂存 */
+            sFtpStageSr = true;
+        }
+        String stageErr = pushLinkViaStage(data, want);
+        sLastPushMode = "stage";
+        if (stageErr == null) {
+            sLastFtpError = "";
+            Log.i(TAG, "pushLink stage " + data.length + "B md5=" + want + " -> true"
+                    + (directErr.length() > 0 ? ("（direct: " + directErr + "）") : ""));
+            return true;
+        }
+        sLastFtpError = (directErr.length() > 0 ? ("直写 local/tmp 失败：" + directErr + "；") : "")
+                + "sr/ 暂存回退失败：" + stageErr;
+        Log.w(TAG, "pushLink stage fail: " + sLastFtpError);
+        return false;
+    }
+
+    /**
+     * beta41：FTP 直写 local/tmp 的统一实现（pushLink 与 deploy 共用原契约）：
+     * 写 .new → SIZE → RNTO 原子改名（不支持则直写目标名）→ SIZE → RETR 回读 MD5。
+     *
+     * <p>stageWorthy 只在「FTP 已连上、写入阶段抛异常」（典型：仪表 FTP 对 local/tmp 回 553）
+     * 时为 true，供调用方切 sr/ 暂存回退；连接/登录失败或校验不一致不切，避免无意义重试。
+     */
+    private static PushRes ftpDirect(String tmpRemote, String finalRemote, byte[] data, String want) {
+        PushRes out = new PushRes();
         FtpChannel ftp = null;
         try {
-            ftp = openFtp();
-            ftp.mkd(FTP_DIR);
-            ftp.del(FTP_LINK_TMP);
-            long w = ftp.stor(FTP_LINK_TMP, data);
-            if (w != data.length) {
-                Log.w(TAG, "link stor short " + w + "/" + data.length);
-                return false;
-            }
-            if (ftp.size(FTP_LINK_TMP) != data.length) {
-                Log.w(TAG, "link size mismatch");
-                return false;
-            }
-            boolean renamed;
             try {
-                renamed = ftp.rename(FTP_LINK_TMP, FTP_LINK);
+                ftp = openFtp();
+                out.opened = true;
             } catch (Throwable t) {
-                renamed = false;
+                out.err = "FTP 连接/传输异常（" + sHost + ":" + sFtpPort + "）：" + errText(t)
+                        + (sLastFtpError.length() > 0 && !sLastFtpError.equals(errText(t))
+                        ? ("；" + sLastFtpError) : "");
+                return out;
             }
-            if (!renamed) {
-                ftp.del(FTP_LINK);
-                if (ftp.stor(FTP_LINK, data) != data.length) {
-                    Log.w(TAG, "link fallback stor failed");
-                    return false;
+            try {
+                ftp.mkd(FTP_DIR); // 已存在会返回 5xx，忽略
+                ftp.del(tmpRemote);
+                long wrote = ftp.stor(tmpRemote, data);
+                out.steps.add("stor " + tmpRemote + " -> " + wrote + "B");
+                if (wrote != data.length) {
+                    out.stage = "stor";
+                    out.err = "上传字节数不一致（本地 " + data.length + " / 远端 " + wrote + "）";
+                    return out;
                 }
-            }
-            if (ftp.size(FTP_LINK) != data.length) {
-                Log.w(TAG, "link final size mismatch");
-                return false;
-            }
-            byte[] back = ftp.retr(FTP_LINK);
-            boolean ok = back != null && want.equalsIgnoreCase(md5Hex(back));
-            Log.i(TAG, "pushLink " + data.length + "B md5=" + want + " -> " + ok);
-            return ok;
-        } catch (Throwable t) {
-            Log.w(TAG, "pushLink fail: " + t);
-            return false;
-        } finally {
-            if (ftp != null) {
+                long sz = ftp.size(tmpRemote);
+                out.steps.add("size " + tmpRemote + " = " + sz);
+                if (sz != data.length) {
+                    out.stage = "size";
+                    out.reason = ERR_SIZE;
+                    out.err = "中间文件 " + tmpRemote + " SIZE 校验失败（" + sz + " != " + data.length + "）";
+                    return out;
+                }
+                boolean renamed;
                 try {
-                    ftp.close();
-                } catch (Throwable ignore) {
-                    // ignore
+                    renamed = ftp.rename(tmpRemote, finalRemote);
+                } catch (Throwable t) {
+                    renamed = false;
+                    out.steps.add("rename failed: " + t);
+                }
+                out.steps.add("rename -> " + renamed);
+                if (!renamed) {
+                    // 服务端不支持 RNFR/RNTO 时退化为直写目标名，仍以 SIZE/RETR 校验兜底。
+                    ftp.del(finalRemote);
+                    long wrote2 = ftp.stor(finalRemote, data);
+                    out.steps.add("fallback stor " + finalRemote + " -> " + wrote2 + "B");
+                    if (wrote2 != data.length) {
+                        out.stage = "stor";
+                        out.err = "回退直写失败（" + wrote2 + " != " + data.length + "）";
+                        return out;
+                    }
+                }
+                long finalSize = ftp.size(finalRemote);
+                out.steps.add("size " + finalRemote + " = " + finalSize);
+                if (finalSize != data.length) {
+                    out.stage = "size";
+                    out.reason = ERR_SIZE;
+                    out.err = "目标文件 " + finalRemote + " SIZE 校验失败（" + finalSize + " != " + data.length + "）";
+                    return out;
+                }
+                byte[] back = null;
+                try {
+                    back = ftp.retr(finalRemote);
+                } catch (Throwable t) {
+                    out.steps.add("retr failed: " + t);
+                }
+                if (back != null && back.length > 0) {
+                    out.remoteMd5 = md5Hex(back);
+                    out.remoteBytes = back.length;
+                    out.steps.add("retr " + back.length + "B md5=" + out.remoteMd5);
+                }
+                if (want.equalsIgnoreCase(out.remoteMd5)) {
+                    out.ok = true;
+                } else {
+                    // 尺寸一致但内容不一致：继续用也不会好，直接判失败，避免现场「部署成功但抓不到帧」。
+                    out.stage = "md5";
+                    out.reason = ERR_SIZE;
+                    out.err = "回读 MD5 不一致（本地 " + want + " / 远端 " + out.remoteMd5 + "）";
+                }
+                return out;
+            } catch (Throwable t) {
+                out.opened = true;
+                out.stageWorthy = true;
+                out.err = errText(t);
+                return out;
+            }
+        } finally {
+            closeQuietly(ftp);
+        }
+    }
+
+    /** beta41：FTP 直写 local/tmp 的结果（direct/stage 两条投送路径与日志共用）。 */
+    private static final class PushRes {
+        boolean ok;
+        /** FTP 是否已连接并登录成功。 */
+        boolean opened;
+        /** 失败发生在写入阶段（IOException，例如 STOR 被拒 553），可尝试 sr/ 暂存回退。 */
+        boolean stageWorthy;
+        String err = "";
+        /** 失败阶段（供 Result.stage）：ftp / stor / size / md5。 */
+        String stage = "ftp";
+        /** 失败原因码（供 Result.reason）。 */
+        String reason = ERR_FTP;
+        String remoteMd5 = "";
+        int remoteBytes = -1;
+        final java.util.ArrayList<String> steps = new java.util.ArrayList<String>();
+    }
+
+    /**
+     * beta41：mmlink.sh 暂存回退。FTP 先把文件传到 /data/sr/mmlink.sh（SR 部署已证明该目录可写），
+     * SIZE + RETR MD5 校验一致后，用 30510 短命令 {@link #CMD_STAGE_MOVE_LINK}（38B）搬入
+     * /data/local/tmp/，再用 {@code sh /data/local/tmp/mmlink.sh c}（30B）确认 sh=1 syn=1。
+     */
+    private static String pushLinkViaStage(byte[] data, String want) {
+        /* 先确保 /data/sr 存在：短命令 mkdir（17B，无 stdout 属正常；失败不重试，由后续上传暴露） */
+        try {
+            LinkCmd.execShort(CMD_STAGE_MKDIR);
+        } catch (Throwable t) {
+            Log.w(TAG, "pushLink stage mkdir skipped: " + t);
+        }
+        String upErr = ftpStageUpload(FTP_STAGE_LINK, data, want);
+        if (upErr != null) {
+            return upErr;
+        }
+        LinkCmd.R mv;
+        try {
+            mv = LinkCmd.execShort(CMD_STAGE_MOVE_LINK);
+        } catch (Throwable t) {
+            return "30510 搬移命令被拒：" + errText(t);
+        }
+        /* mv 无 stdout 属正常；用 mmlink c 验证已到位且语法通过（两条 30510 之间由 LinkCmd 闸门强制 ≥3s） */
+        String chk = status();
+        boolean ok = "1".equals(kv(chk, "sh")) && "1".equals(kv(chk, "syn"));
+        Log.i(TAG, "pushLink stage mv [" + CMD_STAGE_MOVE_LINK + "] rpc="
+                + (mv == null ? "null" : mv.brief()) + " c=[" + LinkCmd.oneLine(chk) + "] -> " + ok);
+        if (!ok) {
+            return "已暂存 " + FTP_STAGE_LINK + "，但 30510 搬移/校验失败（mv="
+                    + (mv == null ? "null" : (mv.err.length() > 0 ? mv.err : "no-output"))
+                    + "，c=" + LinkCmd.oneLine(chk) + "）";
+        }
+        return null;
+    }
+
+    /**
+     * beta41：FTP 暂存上传：传 /data/sr/{name}，SIZE + RETR MD5 校验；成功后保留文件交给 30510 mv，
+     * 失败时尽力 DELE 清掉暂存件，不在 SR 目录留半截文件。
+     */
+    private static String ftpStageUpload(String stageRemote, byte[] data, String want) {
+        FtpChannel ftp = null;
+        boolean keep = false;
+        try {
+            try {
+                ftp = openFtp();
+            } catch (Throwable t) {
+                return "打开 FTP 失败：" + errText(t);
+            }
+            try {
+                ftp.mkd(FTP_STAGE_DIR);
+                ftp.del(stageRemote);
+                long wrote = ftp.stor(stageRemote, data);
+                if (wrote != data.length) {
+                    return "暂存 " + stageRemote + " STOR 长度不符（本地 " + data.length
+                            + " / 远端 " + wrote + "）";
+                }
+                long sz = ftp.size(stageRemote);
+                if (sz != data.length) {
+                    return "暂存 " + stageRemote + " SIZE 校验失败（" + sz + " != " + data.length + "）";
+                }
+                byte[] back = ftp.retr(stageRemote);
+                if (back == null || !want.equalsIgnoreCase(md5Hex(back))) {
+                    return "暂存 " + stageRemote + " 回读 MD5 不一致（本地 " + want + " / 远端 "
+                            + (back == null ? "null" : md5Hex(back)) + "）";
+                }
+                keep = true;
+                return null;
+            } catch (Throwable t) {
+                return "暂存 " + stageRemote + " 失败：" + errText(t);
+            } finally {
+                if (!keep) {
+                    try {
+                        ftp.del(stageRemote);
+                    } catch (Throwable ignore) {
+                        // ignore
+                    }
                 }
             }
+        } finally {
+            closeQuietly(ftp);
         }
+    }
+
+    private static String errText(Throwable t) {
+        if (t == null) {
+            return "unknown";
+        }
+        String m = t.getMessage();
+        return m == null || m.length() == 0 ? String.valueOf(t) : m;
     }
 
     public static MmRpcDeployer.Result deploy(Context ctx, String host) {
@@ -700,104 +926,32 @@ public final class Mm7 {
         r.add("asset " + ASSET + " " + data.length + "B md5=" + r.localMd5);
         r.add("ftp target=" + sHost + ":" + sFtpPort + " user=" + sFtpUser + " pasv=" + sFtpPasv);
 
-        FtpChannel ftp = null;
-        boolean storOk = false;
-        try {
-            ftp = openFtp();
-            ftp.mkd(FTP_DIR); // 已存在会返回 5xx，忽略
-            ftp.del(FTP_TMP);
-            long wrote = ftp.stor(FTP_TMP, data);
-            r.add("stor " + FTP_TMP + " -> " + wrote + "B");
-            if (wrote != data.length) {
+        boolean staged = sFtpStageSr;
+        if (!staged) {
+            PushRes pr = ftpDirect(FTP_TMP, FTP_REMOTE, data, r.localMd5);
+            for (int i = 0; i < pr.steps.size(); i++) {
+                r.add(pr.steps.get(i));
+            }
+            if (pr.ok) {
+                r.remoteBytes = pr.remoteBytes;
+                r.remoteMd5 = pr.remoteMd5;
+                r.md5Ok = true;
+                Log.i(TAG, "deploy mgrab direct " + data.length + "B md5=" + r.localMd5 + " -> true");
+            } else if (pr.stageWorthy) {
+                /* 与 pushLink 同口径：只有写入阶段异常（如 local/tmp 553）才切 sr/ 暂存 */
+                r.add("direct| FAIL " + pr.err + "（改走 sr/ 暂存 + 30510 mv）");
+                sFtpStageSr = true;
+                staged = true;
+            } else {
                 r.ok = false;
-                r.stage = "stor";
-                r.msg = "上传字节数不一致（本地 " + data.length + " / 远端 " + wrote + "）";
-                r.reason = ERR_FTP;
+                r.stage = pr.stage;
+                r.reason = pr.reason;
+                r.msg = pr.err;
+                sLastFtpError = pr.err;
                 return r;
-            }
-            long sz = ftp.size(FTP_TMP);
-            r.add("size " + FTP_TMP + " = " + sz);
-            if (sz != data.length) {
-                r.ok = false;
-                r.stage = "size";
-                r.msg = "远端临时文件 SIZE 校验失败（" + sz + " != " + data.length + "）";
-                r.reason = ERR_SIZE;
-                return r;
-            }
-            boolean renamed;
-            try {
-                renamed = ftp.rename(FTP_TMP, FTP_REMOTE);
-            } catch (Throwable t) {
-                renamed = false;
-                r.add("rename failed: " + t);
-            }
-            r.add("rename -> " + renamed);
-            if (!renamed) {
-                // 服务端不支持 RNFR/RNTO 时退化为直写目标名，仍以 SIZE/RETR 校验兜底。
-                ftp.del(FTP_REMOTE);
-                long wrote2 = ftp.stor(FTP_REMOTE, data);
-                r.add("fallback stor " + FTP_REMOTE + " -> " + wrote2 + "B");
-                if (wrote2 != data.length) {
-                    r.ok = false;
-                    r.stage = "stor";
-                    r.msg = "回退直写失败（" + wrote2 + " != " + data.length + "）";
-                    r.reason = ERR_FTP;
-                    return r;
-                }
-            }
-            long finalSize = ftp.size(FTP_REMOTE);
-            r.remoteBytes = (int) finalSize;
-            r.add("size " + FTP_REMOTE + " = " + finalSize);
-            if (finalSize != data.length) {
-                r.ok = false;
-                r.stage = "size";
-                r.msg = "目标文件 SIZE 校验失败（" + finalSize + " != " + data.length + "）";
-                r.reason = ERR_SIZE;
-                return r;
-            }
-            byte[] back = null;
-            try {
-                back = ftp.retr(FTP_REMOTE);
-            } catch (Throwable t) {
-                r.add("retr failed: " + t);
-            }
-            if (back != null && back.length > 0) {
-                r.remoteMd5 = md5Hex(back);
-                r.remoteBytes = back.length;
-                r.add("retr " + back.length + "B md5=" + r.remoteMd5);
-            }
-            r.md5Ok = r.localMd5.equalsIgnoreCase(r.remoteMd5);
-            storOk = true;
-        } catch (Throwable t) {
-            r.ok = false;
-            r.stage = "ftp";
-            r.msg = "FTP 连接/传输异常（" + sHost + ":" + sFtpPort + "）：" + t
-                    + (sLastFtpError.length() > 0 ? ("；" + sLastFtpError) : "");
-            r.reason = ERR_FTP;
-            return r;
-        } finally {
-            if (ftp != null) {
-                try {
-                    ftp.close();
-                } catch (Throwable ignore) {
-                    // ignore
-                }
             }
         }
-
-        if (!storOk) {
-            r.ok = false;
-            r.stage = "ftp";
-            r.msg = "FTP 部署未完成";
-            r.reason = ERR_FTP;
-            return r;
-        }
-        if (!r.md5Ok) {
-            // 尺寸一致但内容不一致：继续用也不会好，直接判失败，避免现场「部署成功但抓不到帧」。
-            r.ok = false;
-            r.stage = "md5";
-            r.msg = "回读 MD5 不一致（本地 " + r.localMd5 + " / 远端 " + r.remoteMd5 + "）";
-            r.reason = ERR_SIZE;
+        if (staged && !deployGrabViaStage(data, r.localMd5, r)) {
             return r;
         }
 
@@ -805,7 +959,8 @@ public final class Mm7 {
         r.filesLeft = 0;
         r.ok = true;
         r.stage = "deployed";
-        r.msg = "mgrab.sh 已部署（" + data.length + "B，MD5 一致）";
+        r.msg = "mgrab.sh 已部署（" + data.length + "B，MD5 一致"
+                + (staged ? "；经 /data/sr 暂存 + 30510 mv 搬入 /data/local/tmp" : "") + "）";
         r.boot = "none";
         r.grab = "none";
         r.selfcheck = "deployed";
@@ -813,6 +968,62 @@ public final class Mm7 {
         r.mapWhy = "pending";
         r.mapWhyText = "已部署，正在拉起取帧进程";
         return r;
+    }
+
+    /**
+     * beta41：mgrab.sh 暂存回退。FTP 传 /data/sr/mgrab.sh（SIZE + RETR MD5 校验），
+     * 用 30510 短命令 {@link #CMD_STAGE_MOVE_GRAB}（37B）搬到 /data/local/tmp/，
+     * 再用 {@code sh /data/local/tmp/mmlink.sh i}（30B）核对 vb（字节数）与 vm（MD5 前 8 位）。
+     */
+    private static boolean deployGrabViaStage(byte[] data, String want, MmRpcDeployer.Result r) {
+        r.add("stage| FTP 直写 " + FTP_REMOTE + " 被拒，改暂存 " + FTP_STAGE_GRAB
+                + " → 30510 mv 到 /data/local/tmp/");
+        String upErr = ftpStageUpload(FTP_STAGE_GRAB, data, want);
+        if (upErr != null) {
+            r.ok = false;
+            r.stage = "ftp";
+            r.reason = ERR_FTP;
+            r.msg = "mgrab.sh 暂存失败：" + upErr;
+            r.add("stage| FAIL " + upErr);
+            sLastFtpError = upErr;
+            return false;
+        }
+        r.add("stage| upload " + FTP_STAGE_GRAB + " " + data.length + "B SIZE/RETR MD5 一致");
+        LinkCmd.R mv;
+        try {
+            mv = LinkCmd.execShort(CMD_STAGE_MOVE_GRAB);
+        } catch (Throwable t) {
+            r.ok = false;
+            r.stage = "stage";
+            r.reason = ERR_FTP;
+            r.msg = "mgrab.sh 搬移命令被拒：" + errText(t);
+            r.add("stage| FAIL " + r.msg);
+            return false;
+        }
+        /* mv 无 stdout 属正常；用 mmlink i 核对 /data/local/tmp/mgrab.sh 字节数与 MD5 前 8 位 */
+        String info = info();
+        String vb = kv(info, "vb");
+        String vm = kv(info, "vm");
+        String wantShort = want.length() >= 8 ? want.substring(0, 8) : want;
+        boolean ok = "1".equals(kv(info, "ok"))
+                && String.valueOf(data.length).equals(vb)
+                && wantShort.equalsIgnoreCase(vm);
+        String mvErr = mv == null ? "null" : (mv.err.length() > 0 ? mv.err : "no-output");
+        r.add("stage| mv [" + CMD_STAGE_MOVE_GRAB + "] rpc=" + mvErr
+                + " info=[" + LinkCmd.oneLine(info) + "] -> " + ok);
+        if (!ok) {
+            r.ok = false;
+            r.stage = "stage";
+            r.reason = ERR_SIZE;
+            r.msg = "mgrab.sh 已暂存 " + FTP_STAGE_GRAB
+                    + "，但 30510 搬移/对账失败（期望 vb=" + data.length + " vm=" + wantShort
+                    + "；实测 " + LinkCmd.oneLine(info) + "）";
+            return false;
+        }
+        r.remoteBytes = data.length;
+        r.remoteMd5 = want;
+        r.md5Ok = true;
+        return true;
     }
 
     /**
@@ -838,6 +1049,14 @@ public final class Mm7 {
         } catch (Throwable t) {
             r.add("wipe failed: " + t);
         }
+        /* beta41：FTP 拒绝写/删 local/tmp 时靠 30510 短命令 rm 兜底删脚本本体（27B / 28B，无 stdout 属正常） */
+        try {
+            exec(CMD_RM_GRAB);
+            exec(CMD_RM_LINK);
+            r.add("rm| 30510 rm 脚本本体已下发（" + CMD_RM_GRAB + "；" + CMD_RM_LINK + "）");
+        } catch (Throwable t) {
+            r.add("rm| 30510 rm 脚本失败: " + t);
+        }
         FtpChannel ftp = null;
         int left = 0;
         try {
@@ -846,7 +1065,11 @@ public final class Mm7 {
             boolean b = ftp.del(FTP_TMP);
             boolean c = ftp.del(FTP_PID);
             boolean d = ftp.del(FTP_LOG);
-            r.add("del sh=" + a + " tmp=" + b + " pid=" + c + " log=" + d);
+            /* beta41：清理异常遗留的 sr/ 暂存件（正常 mv 后已不存在，DELE 回 550 无妨） */
+            boolean e = ftp.del(FTP_STAGE_LINK);
+            boolean f = ftp.del(FTP_STAGE_GRAB);
+            r.add("del sh=" + a + " tmp=" + b + " pid=" + c + " log=" + d
+                    + " stageLink=" + e + " stageGrab=" + f);
             if (ftp.size(FTP_REMOTE) > 0) {
                 left++;
             }
@@ -854,6 +1077,12 @@ public final class Mm7 {
                 left++;
             }
             if (ftp.size(FTP_LOG) > 0) {
+                left++;
+            }
+            if (ftp.size(FTP_STAGE_LINK) > 0) {
+                left++;
+            }
+            if (ftp.size(FTP_STAGE_GRAB) > 0) {
                 left++;
             }
         } catch (Throwable t) {
@@ -963,7 +1192,9 @@ public final class Mm7 {
         String cLogs = kv(chk, "logs");
         String cOldList = kv(chk, "oldlist");
         String cFileList = kv(chk, "filelist");
-        long scriptSize = remoteSize(FTP_REMOTE);
+        /* beta41：c 已回 sh=1 说明 mmlink.sh 在 /data/local/tmp 且看到 mgrab.sh，不再经 FTP SIZE
+         * 探测 local/tmp（车友车 FTP 拒绝 local/tmp，既慢又会误报 no_file） */
+        long scriptSize = "1".equals(cSh) ? -1L : remoteSize(FTP_REMOTE);
         boolean hasFile = scriptSize > 0 || "1".equals(cSh);
         int pid;
         try {
@@ -1077,9 +1308,18 @@ public final class Mm7 {
         r.ecluster = "none";
         r.stage = "selftest";
 
+        /* beta41：脚本在位的权威判据是 mmlink.sh c 的 sh=1（FTP 可能拒绝 SIZE local/tmp）；
+         * 同一次 c 回包里解析 mgpid，省掉一次重复的 30510 短命令（3s 间隔）。 */
+        String chk = status();
+        boolean hasSh = "1".equals(kv(chk, "sh"));
         long scriptSize = remoteSize(FTP_REMOTE);
-        boolean hasFile = scriptSize > 0;
-        int pid = pid();
+        boolean hasFile = hasSh || scriptSize > 0;
+        int pid;
+        try {
+            pid = Integer.parseInt(kv(chk, "mgpid").trim());
+        } catch (Throwable t) {
+            pid = 0;
+        }
         Probe p = probe(1500);
 
         r.localBytes = assetBytes(ctx) == null ? 0 : assetBytes(ctx).length;
