@@ -240,6 +240,38 @@ public final class AdbTunnel {
         return openWithShell(ctx, h, port, timeoutMs, shellCmd);
     }
 
+    /**
+     * beta42：打开一条常驻 shell 服务流（不经过 toybox nc 转发；用于 SR 回传的车机侧 shell 监听中继）。
+     * 调用方持有返回流即可保持 shell 进程存活；关闭流会向 adbd 发送 CLSE 结束该 shell 会话。
+     */
+    public static TunnelStream openShellStream(Context ctx, String shellCmd, int timeoutMs)
+            throws IOException {
+        if (shellCmd == null || shellCmd.trim().isEmpty()) {
+            setLastError("empty shell cmd");
+            throw new IOException("ADB shell 命令为空");
+        }
+        Context c = ctxOr(ctx);
+        if (c == null) {
+            setLastError("no app context");
+            throw new IOException("ADB 隧道不可用：无上下文");
+        }
+        int connectTimeout = Math.max(1200, Math.min(timeoutMs > 0 ? timeoutMs : 6000, 6000));
+        IOException last = null;
+        for (int adbPort : localAdbPorts()) {
+            try {
+                TunnelStream ts = connectStream(c, adbPort, "shell", 0, connectTimeout, shellCmd);
+                setLastError("");
+                Log.i(TAG, "openShellStream ok adbPort=" + adbPort + " cmdLen=" + shellCmd.length());
+                return ts;
+            } catch (IOException e) {
+                last = e;
+                Log.w(TAG, "openShellStream fail adbPort=" + adbPort + " err=" + e.getMessage());
+            }
+        }
+        setLastError(last == null ? "adb connect failed" : String.valueOf(last.getMessage()));
+        throw last != null ? last : new IOException("ADB shell 打开失败");
+    }
+
     private static TunnelStream openWithShell(Context ctx, String host, int port, int timeoutMs,
                                               String shellCmd) throws IOException {
         Context c = ctxOr(ctx);

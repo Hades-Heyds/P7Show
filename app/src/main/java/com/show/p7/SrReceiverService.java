@@ -306,6 +306,7 @@ public class SrReceiverService extends Service {
         sb.append("\"no_frame_threshold_ms\":").append(NO_FRAME_THRESHOLD_MS).append(',');
         sb.append("\"peer\":\"").append(sLastPeer).append("\",");
         sb.append("\"error\":\"").append(sLastError.replace("\"", "'")).append("\",");
+        sb.append("\"relay\":\"").append(SrShellRelay.statusText().replace("\"", "'")).append("\",");
         // v2.2.11-mmsr：小地图走同一条链路后的统计（mm_ 前缀，与 SR 字段区分）
         sb.append("\"mm_frames\":").append(sMmFrames).append(',');
         sb.append("\"mm_last_frame_ms\":").append(sMmLastFrameMs).append(',');
@@ -422,6 +423,10 @@ public class SrReceiverService extends Service {
         Thread wt = watchThread;
         watchThread = null;
         if (wt != null) wt.interrupt();
+        try {
+            SrShellRelay.stop(this);
+        } catch (Throwable ignore) {
+        }
         Log.i(TAG, "receiver stopped, total frames=" + sFrameCount);
         super.onDestroy();
     }
@@ -543,8 +548,25 @@ public class SrReceiverService extends Service {
                     sRunning = true;
                     sBindFailCount = 0;
                     Log.i(TAG, "listen on " + p + (p != want ? " (fallback, want " + want + ")" : ""));
-                    /* bind 成功（含回退端口）后把实际端口写回仪表 /data/sr/port，让仪表按实际端口回连 */
-                    syncPortToMeter(p);
+                    /* bind 成功（含回退端口）后把仪表回连端口写回 /data/sr/port。
+                     * beta42：启用 shell 中继时写中继监听端口 7003（先把中继起到把帧转给 127.0.0.1:p）；
+                     * 中继不可用则回退写本机实际监听端口 p（仪表需能直连 App）。 */
+                    int advertised = p;
+                    try {
+                        if (SrShellRelay.isEnabled(SrReceiverService.this)) {
+                            if (SrShellRelay.ensureStarted(SrReceiverService.this, p)) {
+                                advertised = SrShellRelay.RELAY_PORT;
+                                Log.i(TAG, "shell relay active: meter -> car:" + advertised
+                                        + " (shell) -> 127.0.0.1:" + p);
+                            } else {
+                                Log.w(TAG, "shell relay enabled but not ready: " + SrShellRelay.lastError()
+                                        + ", write direct port " + p);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "shell relay ensure failed: " + t);
+                    }
+                    syncPortToMeter(advertised);
                     return s;
                 } catch (Exception e) {
                     lastErr = e.getClass().getSimpleName() + ": "
@@ -599,8 +621,10 @@ public class SrReceiverService extends Service {
                 try {
                     String host = SrChejiDeployer.cfgHost(app);
                     boolean ok = SrDeployer115.pushRecvPort(app, host, port);
-                    Log.i(TAG, "sync listen port " + port + " -> " + host + " /data/sr/port "
-                            + (ok ? "OK" : "failed"));
+                    Log.i(TAG, "sync meter port " + port + " -> " + host + " /data/sr/port "
+                            + (ok ? "OK" : "failed")
+                            + (SrShellRelay.isEnabled(getApplicationContext())
+                            ? (" [relay=" + SrShellRelay.statusText() + "]") : ""));
                 } catch (Throwable e) {
                     Log.w(TAG, "sync listen port " + port + " failed: " + e);
                 }
@@ -776,6 +800,29 @@ public class SrReceiverService extends Service {
                                     + "), rebuilding server");
                             rebuildServer();
                         }
+                    }
+                    /* beta42：shell 中继已启用但线程/监听掉了（如 ADB 授权晚到、adbd 重连）时补拉；
+                     * 起来后把 /data/sr/port 写回 7003（失败只记日志，下一轮再试）。
+                     * 另：中继就绪但从未收到帧（如部署时中继就绪晚于 port 写入）时，补写一次 7003，
+                     * 让仪表 srfwd 下一轮重连拨到 shell 监听端口。 */
+                    try {
+                        if (SrShellRelay.isEnabled(SrReceiverService.this)) {
+                            int bp = boundPort();
+                            if (!SrShellRelay.isRunning()) {
+                                if (bp > 0 && SrShellRelay.ensureStarted(SrReceiverService.this, bp)) {
+                                    Log.i(TAG, "shell relay recovered: " + SrShellRelay.statusText());
+                                    syncPortToMeter(SrShellRelay.RELAY_PORT);
+                                }
+                            } else if (sFrameCount == 0L && bp > 0
+                                    && SrShellRelay.targetPort() == bp
+                                    && now - lastNoFrameWarnMs >= REBUILD_MIN_GAP_MS) {
+                                Log.i(TAG, "shell relay ready but no frames yet, re-sync port "
+                                        + SrShellRelay.RELAY_PORT + ": " + SrShellRelay.statusText());
+                                syncPortToMeter(SrShellRelay.RELAY_PORT);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        Log.w(TAG, "shell relay retry failed: " + t);
                     }
                     if (now - lastBeatMs >= HEARTBEAT_PERIOD_MS) {
                         long span = now - lastBeatMs;

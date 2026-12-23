@@ -349,13 +349,45 @@ public final class SrDeployer115 {
             } else if (peerPort > 0) {
                 log(cb, r, "车机接收端未确认 bind 端口，按配置期望端口 " + peerPort + " 写入 " + PORT_FILE);
             }
+            /* beta42：SR 回传方向——App 访问仪表实际走 ADB 隧道时，仪表 srfwd 直连车机 App 的 7000
+             * 也会被 UID 网络策略挡住（SYN-ACK 出站被拦 → srfwd 侧 i/o timeout）。改由本机 ADB shell
+             * (UID 2000) 在车机侧监听 7003 并把单向帧流转给 127.0.0.1:<App 接收端口>，/data/sr/port
+             * 写 7003 让 srfwd 拨 shell 监听端口。普通直连车（lastTransport=direct）不启用。 */
+            int advertisedPort = effPort;
+            try {
+                int relayTarget = bound > 0 ? bound : (effPort > 0 ? effPort : SrReceiverService.PORT);
+                boolean wantRelay = SrShellRelay.shouldUse(ctx) && relayTarget > 0;
+                if (wantRelay) {
+                    SrShellRelay.setEnabled(ctx, true);
+                    boolean relayOk = SrShellRelay.ensureStarted(ctx, relayTarget);
+                    if (relayOk) {
+                        advertisedPort = SrShellRelay.RELAY_PORT;
+                        log(cb, r, "SR 回传改走本机 ADB shell 中继：仪表 → 车机:" + advertisedPort
+                                + "（shell 监听）→ 127.0.0.1:" + relayTarget + "（App 接收端）；"
+                                + "依据：App 访问仪表走 ADB 隧道（mode=" + AdbTunnel.mode()
+                                + " transport=" + AdbTunnel.lastTransport() + "）");
+                    } else {
+                        String rerr = SrShellRelay.lastError();
+                        r.warn("SR shell 中继", "启动失败：" + rerr + "；按直连端口 " + effPort
+                                + " 写入（仪表需能直连车机 App，否则会无帧）");
+                        log(cb, r, "SR shell 中继启动失败：" + rerr + "，按直连端口写 " + effPort);
+                    }
+                } else if (SrShellRelay.isEnabled(ctx)) {
+                    SrShellRelay.setEnabled(ctx, false);
+                    log(cb, r, "SR 直连可用（mode=" + AdbTunnel.mode() + " transport="
+                            + AdbTunnel.lastTransport() + "），关闭 shell 中继，按直连端口写 " + effPort);
+                }
+            } catch (Throwable t) {
+                log(cb, r, "SR shell 中继判断异常：" + safe(t) + "，按直连端口写 " + effPort);
+            }
+            effPort = advertisedPort;
             if (effPort > 0) {
                 byte[] pbytes = String.valueOf(effPort).getBytes(UTF8);
                 try {
                     ftp.stor(FTP_DIR + "/" + PORT_FILE, pbytes);
                     byte[] pback = ftp.retr(FTP_DIR + "/" + PORT_FILE);
                     boolean same = pback != null && Arrays.equals(pbytes, pback);
-                    log(cb, r, "下发车机监听端口 " + effPort + (same ? "（回读一致）" : "（回读不一致）"));
+                    log(cb, r, "下发仪表回连端口 " + effPort + (same ? "（回读一致）" : "（回读不一致）"));
                     if (!same) {
                         bad++;
                         r.errors.add(PORT_FILE + ": 回读不一致（写 " + effPort + " / 读 "
@@ -364,7 +396,7 @@ public final class SrDeployer115 {
                 } catch (IOException e) {
                     bad++;
                     r.errors.add(PORT_FILE + ": 写入失败 " + safe(e));
-                    log(cb, r, "下发车机监听端口 " + effPort + " 失败：" + safe(e));
+                    log(cb, r, "下发仪表回连端口 " + effPort + " 失败：" + safe(e));
                 }
                 r.verifyBad = bad;
             }
@@ -517,6 +549,11 @@ public final class SrDeployer115 {
         Result r = new Result();
         r.ok = true;
         r.stage = "RESTORE";
+        /* beta42：还原/移除 SR 时关闭 shell 中继并清掉车机侧监听脚本（不碰仪表任何文件） */
+        try {
+            SrShellRelay.setEnabled(ctx, false);
+        } catch (Throwable ignore) {
+        }
         FtpChannel ftp = null;
         try {
             if (!shellAlive(host)) {
