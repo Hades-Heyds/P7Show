@@ -137,8 +137,9 @@ android {
         // v2.3.0beta39 r4: ADB 隧道上传再修正——上传 shell 改 toybox nc -q 2（等对端关闭/刷完尾部），并按对端 CNXN maxData 限制 WRTE 分片；versionCode 434
         // v2.3.0beta39 r5: 增加 ADB 隧道写入自测桥（srTunnelSelfTest，排查大文件经 shell stdin 是否丢字节）；versionCode 435
         // v2.3.0beta39 r6: 修复隧道读缓冲截断——TunnelStream.rx 按需扩容不再丢弃 WRTE 大帧（旧固定 64KB 导致 FTP RETR 2.8MB srfwd 回读少 27~29KB、部署校验误判失败；文件实际写入完整）；移除临时自测桥；versionCode 436
-        versionCode 436
-        versionName "2.3.0beta39"
+        // v2.3.0beta40: 歌词位置与 daylight 对比度——①七分屏：正在播放行上边缘对齐折叠/展开按钮下边缘，文字右缘对齐按钮左缘（lyric3DActiveTopFrac + lyricBtnMetrics/lyricTargetLayout top7/right7）；②三分屏：正在播放行上边缘对齐按钮下边缘（fitLyric3Split cyNew 按 activeTop 对齐 top13，横向缩放/右对齐不变）；③daylight 加深字体对比：--lyric-color #3c4048→#101319、--lyric-color-dim rgba(16,19,25,0.88)，3D 当前/普通行白色光晕收窄（0.28/0.26em→0.18em、alpha 0.9/0.8→0.6/0.5），普通行不透明度 0.78→0.90、边缘衰减 0.22→0.15；全屏位置不变；__p7LyricInfo 增加 activeTop/activeTopFrac；versionCode 437
+        versionCode 437
+        versionName "2.3.0beta40"
     }
 
     buildTypes {
