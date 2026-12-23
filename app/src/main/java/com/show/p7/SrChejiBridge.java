@@ -96,7 +96,18 @@ public class SrChejiBridge {
     /** 保存仪表连接配置：host / FTP 端口 / 账号 / 是否 PASV；空值表示该项不改。 */
     @JavascriptInterface
     public String srSetConn(String host, String ftpPort, String user, String pasv) {
-        return srSetConn(host, ftpPort, user, "", pasv);
+        return srSetConn(host, ftpPort, user, null, pasv);
+    }
+
+    /** beta38：恢复内置默认连接参数（host/FTP 端口/账号/密码/PASV），供排障与未来 UI 按钮调用。 */
+    @JavascriptInterface
+    public String srResetConn() {
+        SrChejiDeployer.resetCfgConn(ctx);
+        try {
+            return SrChejiDeployer.cfgJson(ctx);
+        } catch (Throwable t) {
+            return "{\"error\":\"" + SrChejiDeployer.jsonEsc(String.valueOf(t)) + "\"}";
+        }
     }
 
     /**

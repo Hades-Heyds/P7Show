@@ -26,6 +26,12 @@ public class P7App extends Application {
             Log.w(TAG, "SrRuntime.init failed: " + t);
         }
         try {
+            /* beta38：一次性连接配置迁移（清理旧版隐藏连接控件遗留的错误地址/端口/账号/密码/PASV） */
+            SrChejiDeployer.ensureCfgDefaults(this);
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureCfgDefaults failed: " + t);
+        }
+        try {
             /* v2.3.0beta10：短命令出口按已保存的仪表地址初始化 */
             LinkCmd.setHost(SrChejiDeployer.cfgHost(this));
         } catch (Throwable t) {

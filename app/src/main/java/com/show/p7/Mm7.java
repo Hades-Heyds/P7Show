@@ -123,6 +123,8 @@ public final class Mm7 {
     private static volatile String sFtpUser = FtpChannel.DEFAULT_USER;
     private static volatile String sFtpPass = FtpChannel.DEFAULT_PASS;
     private static volatile boolean sFtpPasv = true;
+    /** beta38：最近一次 FTP 连接失败原因（供部署结果与日志显示实际 host:port / 失败类型，不再只写「FTP 2221 不可用」）。 */
+    private static volatile String sLastFtpError = "";
 
     private Mm7() {
     }
@@ -218,6 +220,16 @@ public final class Mm7 {
     /** 当前生效的仪表地址（beta37：清理脚本投送需与 mmhttp10 用同一台主机）。 */
     public static String host() {
         return sHost;
+    }
+
+    /** beta38：当前生效的 FTP 端口 / 最近一次 FTP 连接错误（诊断与结果文案用）。 */
+    public static int ftpPortNow() {
+        return sFtpPort;
+    }
+
+    public static String lastFtpError() {
+        String e = sLastFtpError;
+        return e == null ? "" : e;
     }
 
     /**
@@ -548,40 +560,24 @@ public final class Mm7 {
     }
 
     /**
-     * v2.3.0beta36 r18：与 SR 部署（SrDeployer115.openFtp）同口径——
-     * {PASV, PORT} × {配置账号, root/空密码（仅默认账号时追加）} 组合重试，使用设置里的仪表地址与 FTP 端口。
+     * beta38：统一经 LinkFtp 回退矩阵（配置账号+配置密码 → 默认账号+p7@local → root/空密码；
+     * PASV → PORT），失败信息带实际 host:port 与最后异常，供结果页/日志定位账号/地址/端口问题。
      */
     private static FtpChannel openFtp() throws IOException {
-        String u = (sFtpUser == null || sFtpUser.trim().isEmpty()) ? FtpChannel.DEFAULT_USER : sFtpUser.trim();
-        String p = sFtpPass == null ? "" : sFtpPass;
-        String[][] creds = FtpChannel.DEFAULT_USER.equals(u)
-                ? new String[][]{{u, p}, {"root", ""}}
-                : new String[][]{{u, p}};
-        int[] modes = sFtpPasv
-                ? new int[]{FtpChannel.MODE_PASV, FtpChannel.MODE_PORT}
-                : new int[]{FtpChannel.MODE_PORT};
-        IOException last = null;
-        for (int mode : modes) {
-            for (String[] cred : creds) {
-                FtpChannel ftp = new FtpChannel(sHost, sFtpPort);
-                try {
-                    ftp.setCredentials(cred[0], cred[1]);
-                    ftp.setMode(mode);
-                    ftp.setDataTimeout(15000);
-                    ftp.open(6000);
-                    return ftp;
-                } catch (IOException e) {
-                    last = e;
-                    Log.w(TAG, "openFtp fail mode=" + mode + " user=" + cred[0] + " host=" + sHost + ":" + sFtpPort + " err=" + e);
-                    closeQuietly(ftp);
-                } catch (RuntimeException e) {
-                    last = new IOException(String.valueOf(e));
-                    Log.w(TAG, "openFtp runtime mode=" + mode + " user=" + cred[0] + " err=" + e);
-                    closeQuietly(ftp);
-                }
-            }
+        try {
+            FtpChannel f = LinkFtp.openFirst(sHost, sFtpPort, sFtpUser, sFtpPass, sFtpPasv, 15000, 6000);
+            sLastFtpError = "";
+            return f;
+        } catch (IOException e) {
+            sLastFtpError = e.getMessage() == null ? String.valueOf(e) : e.getMessage();
+            Log.w(TAG, "openFtp fail host=" + sHost + ":" + sFtpPort + " user=" + sFtpUser
+                    + " pasv=" + sFtpPasv + " err=" + e);
+            throw e;
+        } catch (RuntimeException e) {
+            sLastFtpError = String.valueOf(e);
+            Log.w(TAG, "openFtp runtime host=" + sHost + ":" + sFtpPort + " err=" + e);
+            throw new IOException("FTP 运行时异常：" + e);
         }
-        throw last != null ? last : new IOException("FTP 不可用");
     }
 
     /** 远端文件大小，-1 表示不存在或不可读。 */
@@ -702,6 +698,7 @@ public final class Mm7 {
         r.pushTotal = 1;
         r.stage = "ftp";
         r.add("asset " + ASSET + " " + data.length + "B md5=" + r.localMd5);
+        r.add("ftp target=" + sHost + ":" + sFtpPort + " user=" + sFtpUser + " pasv=" + sFtpPasv);
 
         FtpChannel ftp = null;
         boolean storOk = false;
@@ -774,7 +771,8 @@ public final class Mm7 {
         } catch (Throwable t) {
             r.ok = false;
             r.stage = "ftp";
-            r.msg = "FTP 部署异常：" + t;
+            r.msg = "FTP 连接/传输异常（" + sHost + ":" + sFtpPort + "）：" + t
+                    + (sLastFtpError.length() > 0 ? ("；" + sLastFtpError) : "");
             r.reason = ERR_FTP;
             return r;
         } finally {

@@ -109,6 +109,11 @@ public class SrRescueBridge {
         this.ctx = ctx;
     }
 
+    /** beta38：按配置打开仪表 FTP（不再用 FtpChannel 默认 172.20.1.40:2221 与默认账号）。 */
+    private FtpChannel openConfigured() throws java.io.IOException {
+        return LinkFtp.openFirst(ctx, null, 0, DATA_TIMEOUT_MS, OPEN_TIMEOUT_MS);
+    }
+
     /* ================================================================== */
     /* 对外接口（@JavascriptInterface，全部返回 JSON 字符串）               */
     /* ================================================================== */
@@ -117,14 +122,16 @@ public class SrRescueBridge {
     @JavascriptInterface
     public String ping() {
         long t0 = System.currentTimeMillis();
-        FtpChannel ftp = new FtpChannel();
+        FtpChannel ftp = null;
         try {
-            ftp.open(OPEN_TIMEOUT_MS);
+            /* beta38：救援通道同样走配置的 host/port/账号/密码/PASV（LinkedFtp 回退矩阵） */
+            ftp = openConfigured();
             JSONObject o = base("ping", true);
             o.put("summary", "FTP 通道可用");
             o.put("risk", "none");
             o.put("localIp", String.valueOf(ftp.localIp()));
-            addLine(o, "通道：ftp://" + FTP_HOST + ":" + FTP_PORT + " 已登录（本机侧 IP " + ftp.localIp() + "）");
+            addLine(o, "通道：ftp://" + SrChejiDeployer.cfgHost(ctx) + ":"
+                    + SrChejiDeployer.cfgFtpPort(ctx) + " 已登录（本机侧 IP " + ftp.localIp() + "）");
             addLine(o, "耗时：" + (System.currentTimeMillis() - t0) + " ms");
             addLine(o, "说明：FTP 只能读和覆盖，不能删除、不能改权限，因此本模块全部采用「覆盖为空壳」方案");
             return o.toString();
@@ -145,10 +152,9 @@ public class SrRescueBridge {
         if (!BUSY.compareAndSet(false, true)) {
             return busy("diagnose");
         }
-        FtpChannel ftp = new FtpChannel();
+        FtpChannel ftp = null;
         try {
-            ftp.open(OPEN_TIMEOUT_MS);
-            ftp.setDataTimeout(DATA_TIMEOUT_MS);
+            ftp = openConfigured();
 
             JSONObject o = base("diagnose", true);
             List<String> findings = new ArrayList<>();
@@ -268,10 +274,9 @@ public class SrRescueBridge {
             targets.add(R_SR_WATCH);
         }
 
-        FtpChannel ftp = new FtpChannel();
+        FtpChannel ftp = null;
         try {
-            ftp.open(OPEN_TIMEOUT_MS);
-            ftp.setDataTimeout(DATA_TIMEOUT_MS);
+            ftp = openConfigured();
 
             JSONObject o = base("disarm", true);
             addLine(o, "模式：" + (all ? "停用全部链路（含新版 SR，新 SR 将不可用）" : "仅停用 v2.2.7 自愈残留（新版 SR 不受影响）"));
@@ -391,7 +396,7 @@ public class SrRescueBridge {
             return busy("rollback");
         }
         List<Backup> bks = listBackups();
-        FtpChannel ftp = new FtpChannel();
+        FtpChannel ftp = null;
         try {
             JSONObject o = base("rollback", true);
             if (bks.isEmpty()) {
@@ -402,8 +407,7 @@ public class SrRescueBridge {
                 return o.toString();
             }
 
-            ftp.open(OPEN_TIMEOUT_MS);
-            ftp.setDataTimeout(DATA_TIMEOUT_MS);
+            ftp = openConfigured();
 
             /* 每个目标取最新一个还原点（还原点按时间倒序） */
             List<String> seen = new ArrayList<>();

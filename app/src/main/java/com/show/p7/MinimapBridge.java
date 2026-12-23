@@ -132,7 +132,8 @@ public final class MinimapBridge {
         // beta19：HTTP 拉流方案——车机主动拉仪表 9999 的 cur.jpg，目标地址必须显式注入。
         // 旧链路是仪表回连车机、本机 ServerSocket 被动收帧，所以过去不需要这一步。
         try {
-            MiniMapRxService.setRemote(MmRpcDeployer.HOST, PORT);
+            /* beta38：地图 HTTP 帧源使用配置的仪表地址（原先固定 172.20.1.40，换地址后取不到图） */
+            MiniMapRxService.setRemote(LinkCmd.host(), PORT);
         } catch (Throwable t) {
             Log.w(TAG, "set remote failed: " + t);
         }
@@ -379,7 +380,7 @@ public final class MinimapBridge {
             o.put("restore_busy_ms", restoring.get() && restoreStartMs > 0 ? (System.currentTimeMillis() - restoreStartMs) : 0L);
             o.put("busy_lease_ms", BUSY_LEASE_MS);
             o.put("busy_lease_note", busyLeaseNote == null ? "" : busyLeaseNote);
-            o.put("meter", MmRpcDeployer.HOST);
+            o.put("meter", LinkCmd.host());
             o.put("meter_dir", MmRpcDeployer.PROBE_DIR);
             o.put("meter_conf", MmRpcDeployer.CONF);
             o.put("rpc_port", MeterRpc.PORT);
@@ -498,14 +499,14 @@ public final class MinimapBridge {
         // 取图侧连续失败 5 次会置位探针请求，这里用一条只读命令确认通道是否真的不可用，
         // 探针结果（heal| probe_ok=）是熔断能否恢复的唯一依据。
         if (MiniMapRxService.consumeProbeRequest()) {
-            // v2.3.0beta34：探针目标是仪表 30510（172.20.1.40），旧代码误用 localIp()=车机自身
-            // 172.20.1.45 → 每次 probe 都 ECONNREFUSED，probe_ok 恒 0 还把 MeterRpc 连接失败计数推高。
-            final String probeIp = MmRpcDeployer.HOST;
+            /* beta38：探活目标改为配置的仪表地址（原先硬编码 172.20.1.40），并走 LinkCmd 统一闸门
+             * （3s 间隔 + 5s echo 短超时 + 串行），避免直连 MeterRpc 绕过闸门与超时过长。 */
+            final String probeIp = LinkCmd.host();
             new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    boolean ok = MeterRpc.probe(probeIp);
-                    Log.i(TAG, "heal| probe_ok=" + (ok ? 1 : 0));
+                    boolean ok = LinkCmd.probe(probeIp);
+                    Log.i(TAG, "heal| probe_ok=" + (ok ? 1 : 0) + " host=" + probeIp);
                     if (ok) {
                         MeterRpc.resetConnStreak();
                         MeterRpc.resetEmptyStreak();
@@ -756,6 +757,10 @@ public final class MinimapBridge {
         busyLeaseNote = "minimap deploy";
         // beta36 r18：用户手动点「地图部署」时先复位 30510 熔断锁，避免之前一次偶发连接失败导致永远 channel-broken
         MeterRpc.rearm();
+        try {
+            MiniMapRxService.setRemote(LinkCmd.host(), PORT);
+        } catch (Throwable ignore) {
+        }
         final String carIp = MmRpcDeployer.localIp();
         new Thread(new Runnable() {
             @Override
@@ -808,6 +813,8 @@ public final class MinimapBridge {
             return o.toString();
         }
         busyLeaseNote = "minimap clear";
+        /* beta38：用户显式清理入口复位熔断计数（否则熔断后还原/清理操作本身也被拦截） */
+        MeterRpc.rearm();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -868,6 +875,8 @@ public final class MinimapBridge {
         }
         deployStartMs = System.currentTimeMillis();
         busyLeaseNote = "minimap clean";
+        /* beta38：用户显式清理入口复位熔断计数 */
+        MeterRpc.rearm();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -911,6 +920,8 @@ public final class MinimapBridge {
 
     @JavascriptInterface
     public String selfTest() {
+        /* beta38：用户显式自检入口复位熔断计数 */
+        MeterRpc.rearm();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1005,6 +1016,8 @@ public final class MinimapBridge {
         }
         restoreStartMs = System.currentTimeMillis();
         busyLeaseNote = "minimap restore";
+        /* beta38：用户显式还原入口复位熔断计数 */
+        MeterRpc.rearm();
         new Thread(new Runnable() {
             @Override
             public void run() {
@@ -1263,7 +1276,7 @@ public final class MinimapBridge {
             o.put("deploy_msg", deployVerifyMsg == null ? "" : deployVerifyMsg);
             o.put("deploy_running", deploying.get());
             o.put("restore_running", restoring.get());
-            o.put("meter", MmRpcDeployer.HOST);
+            o.put("meter", LinkCmd.host());
             o.put("meter_dir", MmRpcDeployer.PROBE_DIR);
             // v2 §14：raw=0 连续计数与最近一次原始回包长度，供前端提示「需重启仪表」
             o.put("rpc_raw_len", MeterRpc.lastRawLen);

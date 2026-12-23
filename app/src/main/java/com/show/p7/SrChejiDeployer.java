@@ -59,6 +59,9 @@ public class SrChejiDeployer {
     private static final String KEY_FTP_PASS = "sr_cfg_ftp_pass";
     private static final String KEY_PASV = "sr_cfg_pasv";
     private static final String KEY_LINK_SR = "sr_cfg_link_sr";
+    /** beta38：连接参数配置 schema；<1 时做一次性迁移，清掉旧版本隐藏配置页可能遗留的错误连接参数。 */
+    private static final String KEY_CFG_SCHEMA = "sr_cfg_schema";
+    private static final int CFG_SCHEMA = 1;
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false);
 
     /* ================= v2.2.16：任务锁（租约 + 看门狗 + 强制接管） ================= */
@@ -467,13 +470,127 @@ public class SrChejiDeployer {
         return p;
     }
 
-    /** 仪表地址（默认取 SrRuntime 的 172.20.1.40） */
+    /**
+     * beta38：主机地址规范化——去空白/scheme/路径/账号信息/合法端口，只保留主机名或 IP；
+     * 为空或含非法字符时回退内置默认 172.20.1.40，避免旧值 "ftp://ip:2221" 之类送进 Socket 触发 UnknownHost。
+     */
+    static String normalizeHost(String raw) {
+        String def = SrRuntime.DEFAULT_HOST;
+        if (raw == null) {
+            return def;
+        }
+        String s = raw.trim();
+        if (s.isEmpty()) {
+            return def;
+        }
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) {
+            s = s.substring(scheme + 3);
+        }
+        int slash = s.indexOf('/');
+        if (slash >= 0) {
+            s = s.substring(0, slash);
+        }
+        int at = s.indexOf('@');
+        if (at >= 0) {
+            s = s.substring(at + 1);
+        }
+        if (!s.startsWith("[")) {
+            int colon = s.indexOf(':');
+            if (colon > 0) {
+                String tail = s.substring(colon + 1);
+                boolean digits = tail.length() > 0;
+                for (int i = 0; i < tail.length(); i++) {
+                    if (tail.charAt(i) < '0' || tail.charAt(i) > '9') {
+                        digits = false;
+                        break;
+                    }
+                }
+                if (digits) {
+                    s = s.substring(0, colon);
+                }
+            }
+        }
+        s = s.trim();
+        if (s.isEmpty() || s.length() > 64) {
+            return def;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'
+                    || c == ':' || c == '[' || c == ']';
+            if (!ok) {
+                return def;
+            }
+        }
+        return s;
+    }
+
+    /** 仪表地址（默认取 SrRuntime 的 172.20.1.40）；beta38 起读取时规范化非法旧值。 */
     public static String cfgHost(Context ctx) {
         try {
             String h = prefs(ctx).getString(KEY_HOST, SrRuntime.DEFAULT_HOST);
-            return (h == null || h.trim().isEmpty()) ? SrRuntime.DEFAULT_HOST : h.trim();
+            return normalizeHost(h);
         } catch (Throwable t) {
             return SrRuntime.DEFAULT_HOST;
+        }
+    }
+
+    /**
+     * beta38 一次性配置迁移：beta35 起连接配置页不再暴露可编辑控件，旧版本可能遗留错误的
+     * host / FTP 端口 / 账号 / 密码 / PASV 值；首次运行本版本时统一恢复内置默认连接参数
+     * （172.20.1.40 / 2221 / p7assist@xpeng / p7@local / PASV=true），其余业务开关保持不动。
+     */
+    public static void ensureCfgDefaults(Context ctx) {
+        if (ctx == null) {
+            return;
+        }
+        try {
+            SharedPreferences p = prefs(ctx);
+            int schema = p.getInt(KEY_CFG_SCHEMA, 0);
+            if (schema >= CFG_SCHEMA) {
+                return;
+            }
+            p.edit()
+                    .putString(KEY_HOST, SrRuntime.DEFAULT_HOST)
+                    .putInt(KEY_FTP_PORT, 2221)
+                    .putString(KEY_FTP_USER, FtpChannel.DEFAULT_USER)
+                    .putString(KEY_FTP_PASS, FtpChannel.DEFAULT_PASS)
+                    .putBoolean(KEY_PASV, true)
+                    .putInt(KEY_CFG_SCHEMA, CFG_SCHEMA)
+                    .apply();
+            Log.i(TAG, "cfg migrate -> defaults host=" + SrRuntime.DEFAULT_HOST
+                    + " ftp=2221 user=" + FtpChannel.DEFAULT_USER + " pasv=true");
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureCfgDefaults failed: " + t);
+        }
+    }
+
+    /** beta38：恢复默认连接参数（host / FTP 端口 / 账号 / 密码 / PASV），保留接收端口与模式等开关。 */
+    public static void resetCfgConn(Context ctx) {
+        if (ctx == null) {
+            return;
+        }
+        try {
+            prefs(ctx).edit()
+                    .putString(KEY_HOST, SrRuntime.DEFAULT_HOST)
+                    .putInt(KEY_FTP_PORT, 2221)
+                    .putString(KEY_FTP_USER, FtpChannel.DEFAULT_USER)
+                    .putString(KEY_FTP_PASS, FtpChannel.DEFAULT_PASS)
+                    .putBoolean(KEY_PASV, true)
+                    .putInt(KEY_CFG_SCHEMA, CFG_SCHEMA)
+                    .apply();
+        } catch (Throwable t) {
+            Log.w(TAG, "resetCfgConn failed: " + t);
+        }
+        try {
+            LinkCmd.setHost(SrRuntime.DEFAULT_HOST);
+        } catch (Throwable ignore) {
+        }
+        try {
+            Mm7.configureFtp(ctx);
+        } catch (Throwable ignore) {
         }
     }
 
@@ -497,11 +614,18 @@ public class SrChejiDeployer {
         }
     }
 
-    /** FTP 密码（默认 p7@local；前端 srCfgPass 控件可改） */
+    /**
+     * FTP 密码：默认 p7@local；beta38 起区分「未配置」与「显式配置为空密码」：
+     * prefs 无该 key → 默认密码；有该 key 且为空串 → 显式空密码（供 root/空密码等账号使用）。
+     */
     public static String cfgFtpPass(Context ctx) {
         try {
-            String p = prefs(ctx).getString(KEY_FTP_PASS, FtpChannel.DEFAULT_PASS);
-            return (p == null || p.isEmpty()) ? FtpChannel.DEFAULT_PASS : p;
+            SharedPreferences p = prefs(ctx);
+            if (!p.contains(KEY_FTP_PASS)) {
+                return FtpChannel.DEFAULT_PASS;
+            }
+            String v = p.getString(KEY_FTP_PASS, "");
+            return v == null ? "" : v;
         } catch (Throwable t) {
             return FtpChannel.DEFAULT_PASS;
         }
@@ -524,20 +648,20 @@ public class SrChejiDeployer {
     /**
      * 一次性写入仪表连接配置（地址 / FTP 端口 / 账号 / 密码 / PASV）。
      * <p>v2.2.31-sr-port：对齐车友部署页 5 个连接控件（#dpHost / #dpPort / #dpUser /
-     * #dpPass / #dpMode），密码为空时保留已存值，不覆盖。返回的 JSON 不含密码明文。</p>
+     * #dpPass / #dpMode）。beta38：pass=null 表示保持已有密码；pass="" 表示显式配置空密码。</p>
      */
     public static String setCfgConn(Context ctx, String host, int ftpPort, String user, String pass, boolean pasv) {
-        String h = (host == null || host.trim().isEmpty()) ? SrRuntime.DEFAULT_HOST : host.trim();
+        String h = normalizeHost(host);
         int fp = (ftpPort > 0 && ftpPort < 65536) ? ftpPort : 2221;
-        String u = (user == null || user.trim().isEmpty()) ? "p7assist@xpeng" : user.trim();
-        String pw = (pass == null) ? "" : pass;
+        String u = (user == null || user.trim().isEmpty()) ? FtpChannel.DEFAULT_USER : user.trim();
         try {
             android.content.SharedPreferences.Editor ed = prefs(ctx).edit()
                     .putString(KEY_HOST, h)
                     .putInt(KEY_FTP_PORT, fp)
                     .putString(KEY_FTP_USER, u)
-                    .putBoolean(KEY_PASV, pasv);
-            if (!pw.isEmpty()) ed.putString(KEY_FTP_PASS, pw);
+                    .putBoolean(KEY_PASV, pasv)
+                    .putInt(KEY_CFG_SCHEMA, CFG_SCHEMA);
+            if (pass != null) ed.putString(KEY_FTP_PASS, pass);
             ed.apply();
         } catch (Throwable t) {
             Log.w(TAG, "setCfgConn failed: " + t);
@@ -729,7 +853,7 @@ public class SrChejiDeployer {
         long t0 = System.currentTimeMillis();
         try {
             if (cb != null) {
-                cb.onStep(1, "投送链路脚本", "FTP 2221 优先；不支持 STOR 时只记日志", true);
+                cb.onStep(1, "投送链路脚本", "FTP " + cfgFtpPort(ctx) + " 优先；不支持 STOR 时只记日志", true);
             }
             LinkScript.Result sp = LinkScript.deploy(ctx);
             if (sp != null) {
@@ -773,7 +897,7 @@ public class SrChejiDeployer {
             }
             /* /data/sr/port 记录 App 实际接收端口，p7setup.sh s1 会先读它再作为位置参数
              * 传给 srfwd.sh（避免今后改端口后仪表仍按 7000 回连）；写失败只记日志，不影响链路。 */
-            boolean portOk = LinkScript.pushText("sr/port", RECV_PORT + "\n", up);
+            boolean portOk = LinkScript.pushText(ctx, "sr/port", RECV_PORT + "\n", up);
             if (!portOk) {
                 r.logs.add("port| 写入 sr/port 失败，仪表将使用默认端口 7000");
             }
@@ -822,7 +946,7 @@ public class SrChejiDeployer {
             } else if (!filesReady) {
                 r.message = s.srReq < 0
                         ? "部署失败：仪表状态里没有 sr_req 字段（仪表脚本为旧版），无法确认 srfwd 是否落位；"
-                                + "请先重投仪表脚本（本操作已投送 LinkScript，若仍缺失请检查 FTP 2221 与 /data/sr 写权限）"
+                                + "请先重投仪表脚本（本操作已投送 LinkScript，若仍缺失请检查 FTP " + cfgFtpPort(ctx) + " 与 /data/sr 写权限）"
                         : "部署失败：SR 脚本仅 " + s.srReq + "/" + assets.length
                                 + " 件就位到仪表 /data/sr（sr_req 口径见 p7setup.sh verify），sr=" + s.sr
                                 + "（详见日志）";
@@ -1022,6 +1146,9 @@ public class SrChejiDeployer {
         r.scenario = "mm";
         long t0 = System.currentTimeMillis();
         try {
+            /* beta38：用户显式还原小地图入口同样复位熔断计数 */
+            MeterRpc.rearm();
+            LinkCmd.setHost(host);
             if (cb != null) {
                 cb.onStep(1, "还原小地图", "单条短命令 p7setup.sh rm", true);
             }
@@ -1159,18 +1286,15 @@ public class SrChejiDeployer {
         r.host = host;
         r.stage = "DIAG";
         r.channel = CHANNEL_FTP;
-        FtpChannel ftp = new FtpChannel(host, port);
-        try {
-            ftp.setAuth(cfgFtpUser(ctx), cfgFtpPass(ctx));
-            ftp.setPassive(cfgPasv(ctx));
-        } catch (Throwable ignore) {
-        }
+        FtpChannel ftp = null;
         try {
             r.add("===== 仪表诊断 " + host + " =====");
-            r.add("探活 2221(FTP)=" + (probeTcp(host, port, 800) ? "开" : "不通")
+            r.add("连接配置：host=" + cfgHost(ctx) + " ftp=" + cfgFtpPort(ctx)
+                    + " user=" + cfgFtpUser(ctx) + " pasv=" + cfgPasv(ctx));
+            r.add("探活 " + port + "(FTP)=" + (probeTcp(host, port, 800) ? "开" : "不通")
                     + " ｜ 30510(RPC)=" + (probeTcp(host, MeterRpc.PORT, 800) ? "开" : "不通")
                     + " ｜ 7000(抓帧)=" + (probeTcp(host, RECV_PORT, 800) ? "开" : "不通"));
-            ftp.open(8000);
+            ftp = LinkFtp.openFirst(ctx, host, port, 15000, 8000);
             r.add("FTP 连接成功：" + trim(ftp.lastResponse()));
             diagList(ftp, r, ".", "/data");
             diagList(ftp, r, "sr", "/data/sr");
@@ -1192,12 +1316,15 @@ public class SrChejiDeployer {
                     + (srs > 0 ? " ｜ srfwd.sh SIZE=" + srs + "(遗留)" : ""));
         } catch (Throwable t) {
             r.stage = "DIAG_FTP";
-            r.message = "诊断失败（FTP 层）：" + safe(t) + " ｜ 原始应答：" + trim(ftp.lastResponse());
+            r.message = "诊断失败（FTP 层）：" + safe(t) + " ｜ 原始应答："
+                    + (ftp == null ? "" : trim(ftp.lastResponse()));
             r.add(r.message);
         } finally {
-            try {
-                ftp.close();
-            } catch (Throwable ignore) {
+            if (ftp != null) {
+                try {
+                    ftp.close();
+                } catch (Throwable ignore) {
+                }
             }
             r.totalMs = System.currentTimeMillis() - t0;
         }
@@ -1338,8 +1465,13 @@ public class SrChejiDeployer {
         ph.connectMs = System.currentTimeMillis() - t0;
         if (!ph.tcpOk) {
             ph.state = "closed";
-            ph.text = "30510 不通（TCP 建连 " + PORT_PROBE_TIMEOUT_MS
-                    + "ms 内失败，管理通道不可用）";
+            /* beta38：30510 的探活实际是 echo 应用层哨兵（5s 读超时），不是 TCP 建连；
+             * 旧文案一律写「TCP 建连 800ms 失败」会把忙/读超时误报成端口关闭，这里如实区分。 */
+            LinkCmd.R pr = LinkCmd.last();
+            String pe = (pr != null && pr.err != null && pr.err.length() > 0) ? pr.err : "";
+            ph.text = "30510 探活失败（echo 无有效回包" + (pe.length() > 0 ? ("：" + pe) : "")
+                    + "；host=" + host + ":" + port
+                    + "；可能为连接被拒/不可达/读超时/仪表忙，不一定是端口关闭）";
             return ph;
         }
         long t1 = System.currentTimeMillis();
@@ -1362,9 +1494,10 @@ public class SrChejiDeployer {
         long rpcMs = a != null && a.ms > 0 ? a.ms : ph.rttMs;
         if (!ph.rpcOk) {
             ph.state = "hung";
-            ph.text = "30510 卡死（端口可连但命令在 " + LinkCmd.SO_TIMEOUT_MS
-                    + "ms 内无有效回包，管理通道已不可用；已等 "
-                    + ph.rttMs + "ms）";
+            String ae = (a != null && a.err != null && a.err.length() > 0) ? a.err : "";
+            ph.text = "30510 命令无有效回包（已等 " + ph.rttMs + "ms，读取上限 "
+                    + LinkCmd.SO_TIMEOUT_MS + "ms" + (ae.length() > 0 ? ("；" + ae) : "")
+                    + "；可能为仪表忙/脚本占用或通道异常）";
             return ph;
         }
         String pv = MmRpcDeployer.sfield(out, "verdict");

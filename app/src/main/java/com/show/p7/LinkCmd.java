@@ -1,5 +1,6 @@
 package com.show.p7;
 
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.nio.charset.Charset;
@@ -171,6 +172,64 @@ public final class LinkCmd {
     }
 
 
+    /**
+     * beta38：指定主机的短命令出口（≤40B，仍走同一 GATE/3s 间隔/熔断判据，失败不重试）。
+     * 供 {@link SrDeployer115} 在 host 与 {@link #host()} 不一致的兜底路径使用，
+     * 避免绕过统一闸门直接调 {@link MeterRpc#exec} 打乱串行与间隔。
+     */
+    public static R execRaw(String host, String cmd, int timeoutMs, int connectTimeoutMs) {
+        R r = new R();
+        r.cmd = cmd == null ? "" : cmd;
+        r.bytes = r.cmd.getBytes(UTF8).length;
+        if (r.cmd.length() == 0) {
+            r.err = "empty cmd";
+            return r;
+        }
+        if (r.bytes > MAX_SHORT_BYTES) {
+            r.err = "cmd too long " + r.bytes + "B";
+            Log.w(TAG, "execRaw reject long cmd(" + r.bytes + "B): " + r.cmd);
+            return r;
+        }
+        String h = (host == null || host.trim().isEmpty()) ? host() : host.trim();
+        synchronized (GATE) {
+            gap();
+            if (MeterRpc.broken()) {
+                r.out = "";
+                r.empty = true;
+                r.partial = false;
+                r.ok = false;
+                r.ms = 0;
+                r.err = "channel-broken empty=" + MeterRpc.emptyStreak()
+                        + " conn=" + MeterRpc.connStreak();
+                sLast = r;
+                Log.w(TAG, "rpc-blocked| kind=raw cmd=\"" + r.cmd + "\" " + r.err);
+                return r;
+            }
+            long t0 = System.currentTimeMillis();
+            String out = null;
+            try {
+                out = MeterRpc.exec(h, r.cmd, timeoutMs, connectTimeoutMs);
+            } catch (Throwable t) {
+                r.err = String.valueOf(t);
+            }
+            long t1 = System.currentTimeMillis();
+            r.rawLen = MeterRpc.lastRawLen;
+            sLastAt = monoNow();
+            sSeq++;
+            r.seq = sSeq;
+            r.ms = t1 - t0;
+            r.out = out == null ? "" : out;
+            r.empty = r.out.trim().length() == 0;
+            r.partial = MeterRpc.isPartial();
+            r.ok = (!r.empty) && r.err.length() == 0 && !r.partial;
+            fillTransportError(r);
+            sLast = r;
+            Log.i(TAG, "rpc| kind=raw " + r.brief() + " raw=" + MeterRpc.lastRawLen
+                    + " txid=" + MeterRpc.lastTxid + " host=" + h);
+            return r;
+        }
+    }
+
     /** 最近一次 RPC 结果。 */
     public static R last() {
         return sLast;
@@ -220,14 +279,36 @@ public final class LinkCmd {
 
     /* ------------------------------ 执行 ------------------------------ */
 
+    /** beta38：用单调时钟计时，避免系统校时/用户改时间导致 3s 间隔被跳过或休眠超长。 */
+    private static long monoNow() {
+        try {
+            return SystemClock.elapsedRealtime();
+        } catch (Throwable t) {
+            return System.currentTimeMillis();
+        }
+    }
+
     /** 两条命令之间的强制间隔（含上一条为分片/探活的情况）。 */
     private static void gap() {
-        long wait = MIN_GAP_MS - (System.currentTimeMillis() - sLastAt);
+        long wait = MIN_GAP_MS - (monoNow() - sLastAt);
         if (sLastAt > 0 && wait > 0) {
             try {
                 Thread.sleep(wait);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /** beta38：把 MeterRpc 内部记录的真实失败原因写回 R.err，避免前端只能看到笼统的「无响应」。 */
+    private static void fillTransportError(R r) {
+        if (r == null || r.ok) {
+            return;
+        }
+        if (r.err == null || r.err.length() == 0) {
+            String le = MeterRpc.lastError;
+            if (le != null && le.length() > 0) {
+                r.err = le;
             }
         }
     }
@@ -254,16 +335,18 @@ public final class LinkCmd {
             }
             long t1 = System.currentTimeMillis();
             r.rawLen = MeterRpc.lastRawLen;
-            sLastAt = t1;
+            sLastAt = monoNow();
             sSeq++;
             r.seq = sSeq;
             r.ms = t1 - t0;
             r.out = out == null ? "" : out;
             r.empty = r.out.trim().length() == 0;
             r.partial = MeterRpc.isPartial();
-            r.ok = (!r.empty) && r.err.length() == 0;
+            r.ok = (!r.empty) && r.err.length() == 0 && !r.partial;
+            fillTransportError(r);
             sLast = r;
-            Log.i(TAG, "rpc-probe| " + r.brief() + " raw=" + MeterRpc.lastRawLen);
+            Log.i(TAG, "rpc-probe| " + r.brief() + " raw=" + MeterRpc.lastRawLen
+                    + " host=" + h);
         }
         return r.ok;
     }
@@ -301,7 +384,7 @@ public final class LinkCmd {
             }
             long t1 = System.currentTimeMillis();
             r.rawLen = MeterRpc.lastRawLen;
-            sLastAt = t1;
+            sLastAt = monoNow();
             sSeq++;
             r.seq = sSeq;
             r.ms = t1 - t0;
@@ -314,13 +397,15 @@ public final class LinkCmd {
                  * 就视为成功下发。熔断/连接失败时 MeterRpc 会把 lastRawLen 置 0。 */
                 r.ok = r.err.length() == 0 && !r.partial && r.rawLen >= MeterRpc.HDR_LEN + 1;
             } else {
-                r.ok = (!r.empty) && r.err.length() == 0;
+                r.ok = (!r.empty) && r.err.length() == 0 && !r.partial;
             }
+            fillTransportError(r);
             sLast = r;
 
             /* 失败不重试（R7）：这里只记录，重发由 LinkSession 退避驱动 */
             Log.i(TAG, "rpc| kind=" + kind + " " + r.brief()
-                    + " raw=" + MeterRpc.lastRawLen + " txid=" + MeterRpc.lastTxid);
+                    + " raw=" + MeterRpc.lastRawLen + " txid=" + MeterRpc.lastTxid
+                    + " host=" + host());
             if (r.err.length() > 0) {
                 Log.w(TAG, "rpc-fail| kind=" + kind + " cmd=\"" + cmd + "\" err=" + r.err);
             }

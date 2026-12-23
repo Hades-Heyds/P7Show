@@ -113,12 +113,23 @@ public final class MeterRpc {
      */
     private static volatile int sConnStreak = 0;
 
+    /**
+     * beta38：连续计数的时间窗。跨流程/跨时段的历史失败不再无限累加：
+     * 距上次失败超过 {@link #STREAK_WINDOW_MS} 时重新开窗计数，避免后台探测/状态轮询把
+     * 很久以前的偶发失败和当前一次抖动拼成「连续 3 次」误熔断。
+     */
+    private static final long STREAK_WINDOW_MS = 120000L;
+    private static volatile long sStreakLastAt = 0L;
+
     public static int emptyStreak() {
         return sEmptyStreak;
     }
 
     public static void resetEmptyStreak() {
         sEmptyStreak = 0;
+        if (sConnStreak == 0) {
+            sStreakLastAt = 0L;
+        }
     }
 
     public static int connStreak() {
@@ -127,6 +138,34 @@ public final class MeterRpc {
 
     public static void resetConnStreak() {
         sConnStreak = 0;
+        if (sEmptyStreak == 0) {
+            sStreakLastAt = 0L;
+        }
+    }
+
+    private static void clearStreaks() {
+        sEmptyStreak = 0;
+        sConnStreak = 0;
+        sStreakLastAt = 0L;
+    }
+
+    private static void openStreakWindow() {
+        long now = System.currentTimeMillis();
+        if (sStreakLastAt > 0L && now - sStreakLastAt > STREAK_WINDOW_MS) {
+            sEmptyStreak = 0;
+            sConnStreak = 0;
+        }
+        sStreakLastAt = now;
+    }
+
+    private static void bumpEmpty() {
+        openStreakWindow();
+        sEmptyStreak++;
+    }
+
+    private static void bumpConn() {
+        openStreakWindow();
+        sConnStreak++;
     }
 
     /** 熔断阈值：连续 N 次空回包，或连续 N 次连接失败，即判通道异常。 */
@@ -143,10 +182,9 @@ public final class MeterRpc {
         return sEmptyStreak >= BREAK_STREAK || sConnStreak >= BREAK_STREAK;
     }
 
-    /** 用户显式动作（重新部署 / 一键还原）前的复位：清掉连续计数，允许再打一轮。 */
+    /** 用户显式动作（重新部署 / 一键还原 / 自检等）前的复位：清掉连续计数，允许再打一轮。 */
     public static void rearm() {
-        sEmptyStreak = 0;
-        sConnStreak = 0;
+        clearStreaks();
     }
 
     public static volatile int lastRawLen = 0;
@@ -172,12 +210,15 @@ public final class MeterRpc {
             sPartial = false;
             /* 本次调用的原始回包长度：连接失败/异常时保持 0，避免调用方把上一次的旧值当成本次已回帧 */
             lastRawLen = 0;
+            lastError = "";
+            boolean connecting = true;
             try {
                 int txid = nextTxid();
                 byte[] frame = buildFrame(cmd, txid);
                 sock = new Socket();
                 sock.setTcpNoDelay(true);
                 sock.connect(new InetSocketAddress(host, PORT), Math.max(1000, connectTimeoutMs));
+                connecting = false;
                 // 单次读超时收敛到 3~8s 区间（默认 READ_TIMEOUT_MS=6000）；长命令由调用方显式放大。
                 sock.setSoTimeout(Math.max(1000, readTimeoutMs));
                 OutputStream out = sock.getOutputStream();
@@ -189,27 +230,38 @@ public final class MeterRpc {
                 byte[] raw = readFrame(in, sock, readTimeoutMs);
                 lastRawLen = raw.length;
                 lastTxid = txid;
+                if (sPartial) {
+                    // beta38：读超时（头部未回或帧体未读满）属于单次抖动，不计入空回包熔断；
+                    // 旧实现 raw=0 会被当成「空回包回放」累加 3 次直接锁死通道，误伤慢仪表/忙仪表。
+                    lastError = "ReadTimeout";
+                    Log.w(TAG, "read timeout txid=0x" + Integer.toHexString(txid) + " raw=" + raw.length
+                            + " partial=1（不计入熔断）");
+                    return "";
+                }
                 lastError = "";
                 if (raw.length < HDR_LEN + 1) {
                     // beta3：恢复空回包熔断。仪表进入异常回放态时「接受连接但不执行命令、
                     // 回固定旧响应」，raw 长度恒接近 0；此时继续下发只会不断空转。
-                    sEmptyStreak++;
+                    lastError = "EmptyReply(raw=" + raw.length + ")";
+                    bumpEmpty();
                     Log.w(TAG, "empty reply txid=0x" + Integer.toHexString(txid) + " raw=" + raw.length
                             + " empty_streak=" + sEmptyStreak + " (>= " + BREAK_STREAK + " 停手)");
                     return "";
                 }
-                sEmptyStreak = 0;
-                sConnStreak = 0;
+                clearStreaks();
                 String stdout = decodeStdout(raw, HDR_LEN);
                 Log.i(TAG, "exec txid=0x" + Integer.toHexString(txid) + " cmd=" + brief(cmd)
                         + " raw=" + raw.length + " out=" + stdout.length());
                 return stdout == null ? "" : stdout;
             } catch (Throwable t) {
                 lastError = t.getClass().getSimpleName() + ":" + t.getMessage();
-                if (isConnFailure(t)) {
-                    sConnStreak++;
+                /* beta38：建连阶段超时（SocketTimeoutException）也算连接不可用；
+                 * 建连完成后的读超时在 readFully 内消化为 sPartial，不走这里。 */
+                if ((connecting && t instanceof SocketTimeoutException) || isConnFailure(t)) {
+                    bumpConn();
                 }
-                Log.w(TAG, "exec failed: " + lastError + " conn_streak=" + sConnStreak);
+                Log.w(TAG, "exec failed: host=" + host + ":" + PORT + " " + lastError
+                        + " conn_streak=" + sConnStreak);
                 return "";
             } finally {
                 closeQuietly(sock);

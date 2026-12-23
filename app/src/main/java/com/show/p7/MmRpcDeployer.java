@@ -368,7 +368,7 @@ public final class MmRpcDeployer {
             r0.mapLive = 0;
             r0.mapWhy = "manual_only";
             r0.mapWhyText = "采集端需人工启动（mgrab.sh serve）";
-            r0.host = HOST;
+            r0.host = LinkCmd.host();
             r0.rxPort = rxPort > 0 ? rxPort : RX_PORT;
             r0.add("deploy| disabled stage=manual_only port=" + r0.rxPort);
             return r0;
@@ -392,7 +392,9 @@ public final class MmRpcDeployer {
             r.ok = false;
             r.stage = "link";
             r.reason = Mm7.ERR_FTP;
-            r.msg = "控制脚本 mmlink.sh 投送失败（仪表 FTP 2221 不可用），部署中止";
+            String ferr = Mm7.lastFtpError();
+            r.msg = "控制脚本 mmlink.sh 投送失败（仪表 FTP " + Mm7.host() + ":" + Mm7.ftpPortNow()
+                    + " 不可用" + (ferr.length() > 0 ? ("：" + ferr) : "") + "），部署中止";
             r.mapWhy = "no_ctl";
             r.mapWhyText = "仪表侧没有 mmlink.sh，无法执行任何链路动作";
             return r;
@@ -515,7 +517,7 @@ public final class MmRpcDeployer {
         } catch (Throwable t) {
             sink.add("mm7| status exception: " + t);
         }
-        sink.add("mm7| script ftp=ftp://" + Mm7.host() + ":" + Mm7.FTP_PORT + "/" + Mm7.FTP_REMOTE
+        sink.add("mm7| script ftp=ftp://" + Mm7.host() + ":" + Mm7.ftpPortNow() + "/" + Mm7.FTP_REMOTE
                 + " dev=" + Mm7.SH + " pid=" + Mm7.PID + " log=" + Mm7.LOG);
         sink.add("mm7| http=" + Mm7.host() + ":" + Mm7.HTTP_PORT + "/frame.jpg cmd_start=["
                 + Mm7.CMD_START + "] cmd_stop=[" + Mm7.CMD_STOP + "]");
@@ -857,9 +859,9 @@ public final class MmRpcDeployer {
         pushChecked(ctx, asset, ftpRemote, null, log, fails);
     }
 
-    private static void pushTextVerified(String ftpRemote, String text,
+    private static void pushTextVerified(Context ctx, String ftpRemote, String text,
                                         List<String> log, List<String> fails) {
-        pushChecked(null, null, ftpRemote, text, log, fails);
+        pushChecked(ctx, null, ftpRemote, text, log, fails);
     }
 
     /**
@@ -886,10 +888,10 @@ public final class MmRpcDeployer {
         String reason = "";
         for (int attempt = 1; attempt <= PUSH_TRIES; attempt++) {
             boolean pushed = text != null
-                    ? LinkScript.pushText(ftpRemote, text, log)
+                    ? LinkScript.pushText(ctx, ftpRemote, text, log)
                     : LinkScript.pushAsset(ctx, asset, ftpRemote, log);
-            long size = sizeOf(ftpRemote);
-            byte[] back = pushed ? LinkScript.readBack(ftpRemote) : null;
+            long size = sizeOf(ctx, ftpRemote);
+            byte[] back = pushed ? LinkScript.readBack(ctx, ftpRemote) : null;
             String gotMd5 = back == null ? null : FtpChannel.md5Hex(back);
             if (pushed && size == wantLen && gotMd5 != null && gotMd5.equals(wantMd5)) {
                 if (log != null) {
@@ -917,22 +919,16 @@ public final class MmRpcDeployer {
     }
 
     /** 仪表侧文件字节数（FTP SIZE）；不可达或不存在返回 -1。 */
-    private static long sizeOf(String ftpRemote) {
+    private static long sizeOf(Context ctx, String ftpRemote) {
         FtpChannel ftp = null;
         try {
-            ftp = new FtpChannel(LinkCmd.HOST, LinkScript.FTP_PORT);
-            ftp.open(4000);
+            /* beta38：改用配置 host/port/账号/密码/PASV，不再硬编码 172.20.1.40:2221 与默认凭据 */
+            ftp = LinkFtp.openFirst(ctx, null, 0, 15000, 4000);
             return ftp.size(ftpRemote);
         } catch (Throwable t) {
             return -1L;
         } finally {
-            if (ftp != null) {
-                try {
-                    ftp.close();
-                } catch (Throwable ignore) {
-                    // 关闭异常不影响判定
-                }
-            }
+            LinkFtp.closeQuietly(ftp);
         }
     }
 
@@ -1411,7 +1407,7 @@ public final class MmRpcDeployer {
         // 避免车机同时存在 wlan / eth 时把 9999 回连地址报错。
         try {
             DatagramSocket ds = new DatagramSocket();
-            ds.connect(InetAddress.getByName(HOST), MeterRpc.PORT);
+            ds.connect(InetAddress.getByName(LinkCmd.host()), MeterRpc.PORT);
             String u = ds.getLocalAddress().getHostAddress();
             ds.close();
             if (u != null && u.startsWith("172.20.")) {

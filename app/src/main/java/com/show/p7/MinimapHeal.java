@@ -147,7 +147,8 @@ public final class MinimapHeal {
                 return t;
             }
             if (conn >= RAW_ZERO_LIMIT) {
-                stop(p, "30510 连接连续失败 " + conn + " 次（连接被拒/连接超时）");
+                stop(p, "30510 通道连接失败 " + conn + " 次（连接被拒/不可达/异常断开；"
+                        + "已暂停自愈，仪表恢复后点「部署/还原/自检」或探活成功会自动恢复）");
                 t.action = Action.STOP_NEED_METER_REBOOT;
                 t.stopReason = p.getString(K_STOP_REASON, "");
                 t.note = t.stopReason;
@@ -332,6 +333,9 @@ public final class MinimapHeal {
         SharedPreferences p = sp(ctx);
         synchronized (LOCK) {
             clearFails(p);
+            /* beta38：部署成功后同时清空连接/空回两类计数，避免旧的后台探测失败残留 */
+            MeterRpc.resetConnStreak();
+            MeterRpc.resetEmptyStreak();
             sNextAtMs = 0L;
         }
     }
@@ -342,6 +346,8 @@ public final class MinimapHeal {
         synchronized (LOCK) {
             clearFails(p);
             p.edit().putBoolean(K_STOPPED, false).remove(K_STOP_REASON).apply();
+            /* beta38：同时清 conn/empty 两类计数（旧实现只清 empty，conn 残留会立刻再次停手） */
+            MeterRpc.resetConnStreak();
             MeterRpc.resetEmptyStreak();
             sNextAtMs = 0L;
         }

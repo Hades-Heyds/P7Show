@@ -642,18 +642,12 @@ public final class SrDeployer115 {
                                       boolean pasv, Result r, Sink cb) throws IOException {
         String u = normalizeUser(user);
         String p = pass == null ? "" : pass;
-        String[][] creds;
-        if (FtpChannel.DEFAULT_USER.equals(u)) {
-            creds = new String[][]{{u, p}, {"root", ""}};
-        } else {
-            creds = new String[][]{{u, p}};
-        }
-        int[] modes = pasv
-                ? new int[]{FtpChannel.MODE_PASV, FtpChannel.MODE_PORT}
-                : new int[]{FtpChannel.MODE_PORT};
+        /* beta38：统一凭据/模式回退矩阵（配置账号+配置密码 → 默认账号+p7@local → root/空密码） */
+        String[][] creds = LinkFtp.creds(u, p);
+        int[] modes = LinkFtp.modes(pasv);
         IOException last = null;
         for (int mode : modes) {
-            String modeName = (mode == FtpChannel.MODE_PASV) ? "PASV" : "PORT";
+            String modeName = LinkFtp.modeName(mode);
             for (String[] cred : creds) {
                 FtpChannel f = new FtpChannel(host, port);
                 f.setCredentials(cred[0], cred[1]);
@@ -795,15 +789,10 @@ public final class SrDeployer115 {
      */
     private static boolean shellAlive(String host) {
         try {
-            if (LinkCmd.probe(host)) {
-                return true;
-            }
+            /* beta38：只经统一闸门做一次探活，去掉紧随其后的第二次直连探测
+             * （旧实现在主机不可达时一次调用扣 2 次 connStreak 且绕过 3s 间隔） */
+            return LinkCmd.probe(host);
         } catch (Exception ignore) {
-        }
-        try {
-            String s = MeterRpc.exec(host, "echo SR115_OK", 5000, MeterRpc.CONNECT_TIMEOUT_MS);
-            return s != null && s.contains("SR115_OK");
-        } catch (Exception e) {
             return false;
         }
     }
@@ -821,7 +810,9 @@ public final class SrDeployer115 {
                 // 校验未过或闸门异常：退回直连（不重试）
             }
         }
-        return MeterRpc.exec(host, cmd, timeoutMs, MeterRpc.CONNECT_TIMEOUT_MS);
+        /* beta38：host 与 LinkCmd.host() 不一致时也走统一闸门（≤40B / 3s 间隔 / 熔断），不再直连 MeterRpc */
+        LinkCmd.R rr = LinkCmd.execRaw(host, cmd, timeoutMs, MeterRpc.CONNECT_TIMEOUT_MS);
+        return rr == null ? "" : rr.out;
     }
 
     private static void ensureRemote(Context ctx, FtpChannel ftp, String name) throws IOException {
@@ -850,7 +841,8 @@ public final class SrDeployer115 {
                 Log.w(TAG, "sedDelete skipped (>40B): " + cmd);
                 return;
             }
-            MeterRpc.exec(host, cmd, 8000, MeterRpc.CONNECT_TIMEOUT_MS);
+            /* beta38：删除命令也走统一闸门/间隔/熔断，不再直连 MeterRpc */
+            LinkCmd.execRaw(host, cmd, 8000, MeterRpc.CONNECT_TIMEOUT_MS);
         } catch (Exception ignore) {
         }
     }

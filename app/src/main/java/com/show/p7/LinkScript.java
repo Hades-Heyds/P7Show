@@ -130,20 +130,14 @@ public final class LinkScript {
         // 2) FTP STOR（唯一投送通道）
         String ftpErr = "";
         try {
-            FtpChannel ftp = new FtpChannel(SrChejiDeployer.cfgHost(ctx), SrChejiDeployer.cfgFtpPort(ctx));
+            /* beta38：与 SR/小地图同口径的完整回退矩阵（配置账号+配置密码 → 默认账号+p7@local → root/空密码；PASV→PORT） */
+            FtpChannel ftp = LinkFtp.openFirst(ctx, null, 0, 15000, 4000);
             try {
-                ftp.setAuth(SrChejiDeployer.cfgFtpUser(ctx), SrChejiDeployer.cfgFtpPass(ctx));
-                ftp.setPassive(SrChejiDeployer.cfgPasv(ctx));
-                ftp.open(4000);
                 long n = ftp.stor(FTP_REMOTE, data);
                 r.steps.add("ftp| stor bytes=" + n);
                 r.mode = "ftp";
             } finally {
-                try {
-                    ftp.close();
-                } catch (Throwable ignore) {
-                    // 忽略关闭异常
-                }
+                LinkFtp.closeQuietly(ftp);
             }
         } catch (Throwable t) {
             ftpErr = safe(t);
@@ -181,7 +175,7 @@ public final class LinkScript {
             addLog(log, "ftp| asset 缺失：" + asset);
             return false;
         }
-        return push(ftpRemote, toLf(data), log);
+        return push(ctx, ftpRemote, toLf(data), log);
     }
 
     /**
@@ -193,17 +187,18 @@ public final class LinkScript {
             addLog(log, "ftp| asset 缺失：" + asset);
             return false;
         }
-        return push(ftpRemote, data, log);
+        return push(ctx, ftpRemote, data, log);
     }
 
     /**
      * 投送文本内容（配置类文件，如 link.conf / mmconf）。
+     * beta38：带 Context，走配置的 host/port/账号/密码/PASV。
      */
-    public static boolean pushText(String ftpRemote, String text, List<String> log) {
+    public static boolean pushText(Context ctx, String ftpRemote, String text, List<String> log) {
         if (text == null) {
             return false;
         }
-        return push(ftpRemote, text.getBytes(LINK_CHARSET), log);
+        return push(ctx, ftpRemote, text.getBytes(LINK_CHARSET), log);
     }
 
     /**
@@ -228,51 +223,40 @@ public final class LinkScript {
      * 从仪表侧回读文件内容（FTP RETR）。不可达或文件不存在返回 null。
      * 与 {@link #pushAsset} 配合可实现「投送 → 回读 → 逐字节比对」的强校验。
      */
-    public static byte[] readBack(String ftpRemote) {
+    public static byte[] readBack(Context ctx, String ftpRemote) {
         FtpChannel ftp = null;
         try {
-            ftp = new FtpChannel(LinkCmd.HOST, FTP_PORT);
-            ftp.open(4000);
+            /* beta38：走配置的仪表地址/端口/账号/密码/PASV，不再固定 172.20.1.40:2221 */
+            ftp = LinkFtp.openFirst(ctx, null, 0, 15000, 4000);
             return ftp.retr(ftpRemote);
         } catch (Throwable t) {
             Log.w(TAG, "readback| " + ftpRemote + " reason=" + safe(t));
             return null;
         } finally {
-            if (ftp != null) {
-                try {
-                    ftp.close();
-                } catch (Throwable ignore) {
-                    // 忽略关闭异常
-                }
-            }
+            LinkFtp.closeQuietly(ftp);
         }
     }
 
-    private static boolean push(String ftpRemote, byte[] data, List<String> log) {
+    private static boolean push(Context ctx, String ftpRemote, byte[] data, List<String> log) {
+        FtpChannel ftp = null;
         try {
-            FtpChannel ftp = new FtpChannel(LinkCmd.HOST, FTP_PORT);
+            /* beta38：走配置的仪表地址/端口/账号/密码/PASV，不再固定 172.20.1.40:2221 与默认凭据 */
+            ftp = LinkFtp.openFirst(ctx, null, 0, 15000, 4000);
             try {
-                ftp.open(4000);
-                try {
-                    ftp.mkd(parentOf(ftpRemote));
-                } catch (Throwable ignore) {
-                    // 目录已存在或无权限：交给 STOR 结果判定
-                }
-                long n = ftp.stor(ftpRemote, data);
-                addLog(log, "ftp| stor " + ftpRemote + " bytes=" + n);
-                return n > 0;
-            } finally {
-                try {
-                    ftp.close();
-                } catch (Throwable ignore) {
-                    // 忽略关闭异常
-                }
+                ftp.mkd(parentOf(ftpRemote));
+            } catch (Throwable ignore) {
+                // 目录已存在或无权限：交给 STOR 结果判定
             }
+            long n = ftp.stor(ftpRemote, data);
+            addLog(log, "ftp| stor " + ftpRemote + " bytes=" + n);
+            return n > 0;
         } catch (Throwable t) {
             // v1.1：失败只记日志，绝不回退 30510 分片
             addLog(log, "ftp| FAIL " + ftpRemote + " " + FALLBACK_TAG + " reason=" + safe(t));
             Log.w(TAG, "push| " + FALLBACK_TAG + " path=" + ftpRemote + " reason=" + safe(t));
             return false;
+        } finally {
+            LinkFtp.closeQuietly(ftp);
         }
     }
 
