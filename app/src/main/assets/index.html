@@ -109,8 +109,8 @@
      颜色不再写死，统一继承 --lyric-color（调试页 range 组可单独微调字号/字重/间距/偏移）。 */
   #rangeSub { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5vw; margin-top: 0.8vw; }
   #rangeInfoRow { display: flex; align-items: center; gap: 0.7vw; white-space: nowrap; line-height: 1; color: var(--lyric-color, #ffffff); }
-  /* beta44：电量图标改为「圆圈内闪电」，整体高度与原电池图标一致 */
-  #rangeInfoBatt { position: relative; width: 1.05vw; height: 0.95vw; border-radius: 0; background: none; flex: none; color: rgba(255,255,255,0.96); }
+  /* beta44：电量图标改为「圆圈内闪电」；beta45：放大到与旁边电量百分比字体同尺寸（2.1vw，全屏同比缩放） */
+  #rangeInfoBatt { position: relative; width: 2.1vw; height: 2.1vw; border-radius: 0; background: none; flex: none; color: rgba(255,255,255,0.96); }
   #rangeInfoBatt::after { content: none; display: none; }
   #rangeInfoBatt svg { display: block; width: 100%; height: 100%; overflow: visible; }
   #rangeBattPct { font-size: 2.1vw; font-weight: 500; line-height: 1; letter-spacing: 0.01em; }
@@ -119,7 +119,7 @@
   .rangeSep { font-size: 1.7vw; line-height: 1; opacity: 0.4; }
   /* v2.3.0beta43：全屏模式左上电量百分比/续航字号与七分屏一致（按最近七分屏视口宽/全屏视口宽折算 vw，默认 0.6314） */
   body.split-full #rangeInfoRow { gap: calc(0.7vw * var(--p7-rf-scale, 0.6314)); }
-  body.split-full #rangeInfoBatt { width: calc(1.05vw * var(--p7-rf-scale, 0.6314)); height: calc(0.95vw * var(--p7-rf-scale, 0.6314)); }
+  body.split-full #rangeInfoBatt { width: calc(2.1vw * var(--p7-rf-scale, 0.6314)); height: calc(2.1vw * var(--p7-rf-scale, 0.6314)); }
   body.split-full #rangeBattPct,
   body.split-full #rangeKmVal { font-size: calc(2.1vw * var(--p7-rf-scale, 0.6314)); }
   body.split-full #rangeKmUnit { font-size: calc(1.35vw * var(--p7-rf-scale, 0.6314)); }
@@ -1885,21 +1885,14 @@
   body.sky-daylight #rangeName { color: #1a1a1a; text-shadow: none; } /* beta25：自定义名称沿用原续航数值深灰近黑 */
   /* beta26：daylight 场景档位字母改黑色（与自定义名称同色系），去掉描边/阴影 */
   body.sky-daylight #gearSpeedVal { color: #1a1a1a; -webkit-text-stroke: 0; text-shadow: none; }
-  /* beta44：twilight 场景字体统一「纯白字 + 高对比黑色描边/阴影」——
-     自定义名称 / 日期时间 / 档位速度 / 续航行 / 歌词（播放与前后句）全部共用同一套阴影；
-     歌词本身颜色/透明度不变，只加黑阴影。em 口径随各元素字号同比缩放。 */
+  /* beta45：twilight 场景去除字体黑边（零模糊多向描边），只保留柔和黑色阴影；
+     自定义名称 / 日期时间 / 档位速度 / 续航行 / 歌词（播放与前后句）共用同一套阴影，
+     歌词本身颜色/透明度不变。em 口径随各元素字号同比缩放。 */
   body.sky-twilight {
     --p7-tw-shadow:
-      0 0.055em 0 rgba(0,0,0,0.98),
-      0 -0.055em 0 rgba(0,0,0,0.98),
-      0.055em 0 0 rgba(0,0,0,0.98),
-      -0.055em 0 0 rgba(0,0,0,0.98),
-      0.039em 0.039em 0 rgba(0,0,0,0.98),
-      -0.039em 0.039em 0 rgba(0,0,0,0.98),
-      0.039em -0.039em 0 rgba(0,0,0,0.98),
-      -0.039em -0.039em 0 rgba(0,0,0,0.98),
-      0 0.12em 0.26em rgba(0,0,0,0.96),
-      0 0 0.16em rgba(0,0,0,0.95);
+      0 0.035em 0.10em rgba(0,0,0,0.95),
+      0 0.08em 0.24em rgba(0,0,0,0.95),
+      0 0 0.16em rgba(0,0,0,0.90);
   }
   body.sky-twilight #rangeName,
   body.sky-twilight #gearSpeedVal,
@@ -2728,9 +2721,16 @@
     font-size: calc(var(--u) * 0.98);
     white-space: normal; text-align: left;
   }
-  #drawer #homeQuickWrap #drawerViewModeWrap {
+  #drawer #homeQuickWrap #drawerViewModeWrap,
+  #drawer #homeQuickWrap #homeQuickPair {
     display: flex; flex-wrap: nowrap; gap: calc(var(--u) * 0.5);
     width: 100%; flex: 0 0 auto;
+  }
+  #drawer #homeQuickWrap #homeQuickPair .skyBtn {
+    flex: 1 1 0; width: auto; min-width: 0;
+    padding-left: calc(var(--u) * 0.55);
+    padding-right: calc(var(--u) * 0.55);
+    gap: calc(var(--u) * 0.4);
   }
   /* 「恢复默认归位视角」是动作不是状态：常亮 .on 会误导，统一改成描边动作按钮 */
   #drawer #drawerViewModeWrap .skyBtn,
@@ -3250,11 +3250,14 @@
         <div class="drawerGroupTitle">常用开关</div>
         <div id="homeQuickWrap">
           <div id="homeQuickSlot"></div>
-          <button id="drawerTimeSyncBtn" class="skyBtn" type="button">随时间同步：开</button>
-          <button id="drawerFloatBtn" class="skyBtn" type="button">退出前台浮窗：开</button>
+          <!-- beta45：「随时间同步」与「退出前台浮窗」并排同一行 -->
+          <div id="homeQuickPair">
+            <button id="drawerTimeSyncBtn" class="skyBtn" type="button">随时间同步：开</button>
+            <button id="drawerFloatBtn" class="skyBtn" type="button">退出前台浮窗：开</button>
+          </div>
           <button id="drawerDMapBtn" class="skyBtn" type="button">D档地图：关</button>
           <div id="drawerViewModeWrap">
-            <button id="drawerDefaultViewBtn" class="skyBtn" type="button">恢复默认归位视角</button>
+            <button id="drawerDefaultViewBtn" class="skyBtn" type="button">默认视角</button>
             <button id="drawerRememberViewBtn" class="skyBtn" type="button" aria-pressed="false">记忆角度</button>
           </div>
         </div>
