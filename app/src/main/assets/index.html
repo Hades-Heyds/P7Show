@@ -2732,14 +2732,11 @@
     padding-right: calc(var(--u) * 0.55);
     gap: calc(var(--u) * 0.4);
   }
-  /* 「恢复默认归位视角」是动作不是状态：常亮 .on 会误导，统一改成描边动作按钮 */
-  #drawer #drawerViewModeWrap .skyBtn,
-  #drawer #drawerViewModeWrap .skyBtn.on {
-    flex: 1 1 0; width: auto; text-align: center;
-    background: rgba(255,255,255,0.07);
-    border: 1px solid rgba(255,255,255,0.26);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
-    color: #ffffff;
+  /* beta47：「默认视角」「记忆角度」与前面开关一样使用状态行（左标签 + 右侧开/关，开时整行高亮），两枚等宽并排 */
+  #drawer #homeQuickWrap #drawerViewModeWrap .skyBtn {
+    flex: 1 1 0; width: auto; min-width: 0;
+    text-align: left; justify-content: flex-start;
+    gap: calc(var(--u) * 0.45);
   }
 
   /* ---------- ⑨ 子页头：只留「‹ 返回」胶囊（标题由抽屉大标题统一呈现，去掉重复） ---------- */
@@ -3257,8 +3254,8 @@
             <button id="drawerDMapBtn" class="skyBtn" type="button">D档地图：关</button>
           </div>
           <div id="drawerViewModeWrap">
-            <button id="drawerDefaultViewBtn" class="skyBtn" type="button">默认视角</button>
-            <button id="drawerRememberViewBtn" class="skyBtn" type="button" aria-pressed="false">记忆角度</button>
+            <button id="drawerDefaultViewBtn" class="skyBtn" type="button" aria-pressed="true">默认视角：开</button>
+            <button id="drawerRememberViewBtn" class="skyBtn" type="button" aria-pressed="false">记忆角度：关</button>
           </div>
         </div>
       </div>
@@ -7685,6 +7682,7 @@
         // v2.2.3：充电场景进行中不动作，避免充电机位被档位/分屏归位覆盖
         if (chargeSceneActive) {
           console.log('[CASE] applyCaseDefault skip k=' + k + ' (chargeSceneActive=true，不覆盖充电机位)');
+          try { updateViewModeBtns(); } catch (eVMChg) { }
           return;
         }
         var _dp = effectiveCasePos(k), _dt = effectiveCaseTarget(k);
@@ -7817,6 +7815,7 @@
           exitChargeMode(false);
         }
         setLyricSpritePose(); // 歌词按档位默认位置刷新
+        try { updateViewModeBtns(); } catch (eVMGear) { } // beta47：档位/场景变化后刷新「默认视角/记忆角度」状态
       }
       // v38：歌词跟随镜头视角状态（开启=歌词与车模中心连线方向与相机-车模中心连线方向水平夹角恒 150°；localStorage 持久化）
       var lyricFollowCam = false;
@@ -7824,13 +7823,22 @@
       // v39：三分屏（mode '13'）歌词跟随夹角 170°，其他分屏模式保持 150°
       function lyricFollowDegNow() { return getScreenMode() === '13' ? 170 : LYRIC_FOLLOW_DEG; }
       function updateViewModeBtns() {
+        // beta47：按当前场景（6 场景：P/非P × 三分屏/七分屏/全屏）刷新两枚状态行按钮：
+        //   有记忆角度 → 「记忆角度：开」「默认视角：关」；无记忆 → 「默认视角：开」「记忆角度：关」。
+        var hasMem = false;
+        try { var _k = getCaseKey(); hasMem = !!(caseCustomSet[_k] || (caseViewMem && caseViewMem[_k])); } catch (eRB) { hasMem = false; }
         var db = document.getElementById('drawerDefaultViewBtn');
-        // 「恢复默认归位视角」是动作按钮，保持动作按钮样式
-        if (db) db.classList.add('on');
+        if (db) {
+          var defOn = !hasMem;
+          var defTxt = '默认视角：' + (defOn ? '开' : '关');
+          if (db.textContent !== defTxt) db.textContent = defTxt;
+          db.classList.toggle('on', defOn);
+          db.setAttribute('aria-pressed', defOn ? 'true' : 'false');
+        }
         var rb = document.getElementById('drawerRememberViewBtn');
         if (rb) {
-          var hasMem = false;
-          try { hasMem = !!caseCustomSet[getCaseKey()]; } catch (eRB) { hasMem = false; }
+          var remTxt = '记忆角度：' + (hasMem ? '开' : '关');
+          if (rb.textContent !== remTxt) rb.textContent = remTxt;
           rb.classList.toggle('on', hasMem);
           rb.setAttribute('aria-pressed', hasMem ? 'true' : 'false');
         }
@@ -14622,6 +14630,7 @@
               dropDoorLinkForCase('mode change');
             }
             applyCaseDefault(getCaseKey());
+            try { updateViewModeBtns(); } catch (eVMMode) { } // beta47：分屏/场景变化后刷新视角按钮状态
           }
         }
         // 归位（v28：按 6 情况选择——P档/非P档 × 三分屏/七分屏/全屏，各自独立默认/自定义视角）
