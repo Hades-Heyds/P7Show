@@ -963,24 +963,70 @@
   }
   #aboutCloseXBtn:active { background: rgba(255,255,255,0.22); }
   #aboutCloseXBtn:disabled { opacity: 0.35; cursor: default; }
-  #aboutTitle {
-    display: flex; align-items: center; gap: calc(var(--u) * 0.75);
+  /* beta48：开源声明 / 使用说明 页签 —— 与开源声明标题同一套字号/竖条风格，点击切换内容 */
+  #aboutTabRow {
+    display: flex; align-items: center; gap: calc(var(--u) * 1.55);
     margin: 0; padding: 0; flex: 0 0 auto;
-    font-size: calc(var(--u) * 2.05); font-weight: 300; letter-spacing: 0.22em;
-    color: #ffffff; text-shadow: 0 calc(var(--u) * 0.1) calc(var(--u) * 0.6) rgba(0,0,0,0.45);
   }
-  #aboutTitle::before {
+  .aboutTab {
+    display: inline-flex; align-items: center; gap: calc(var(--u) * 0.75);
+    margin: 0; padding: 0; flex: 0 0 auto;
+    background: none; border: none; outline: none; cursor: pointer;
+    font-family: inherit; font-size: calc(var(--u) * 2.05); font-weight: 300; letter-spacing: 0.22em;
+    color: rgba(255,255,255,0.44); text-shadow: 0 calc(var(--u) * 0.1) calc(var(--u) * 0.6) rgba(0,0,0,0.45);
+    transition: color 0.18s ease, opacity 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .aboutTab:active { opacity: 0.72; }
+  .aboutTab.active { color: #ffffff; }
+  .aboutTab.active::before {
     content: ''; flex: 0 0 auto;
     width: calc(var(--u) * 0.22); height: calc(var(--u) * 1.55); border-radius: 999px;
     background: rgba(255,255,255,0.88);
   }
-  #aboutScroll {
+  .aboutTabPage { display: none; }
+  .aboutTabPage.active { display: flex; }
+  #aboutScroll, #aboutHelpScroll {
     flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
     scrollbar-width: none; -ms-overflow-style: none;
-    display: flex; flex-direction: column; gap: calc(var(--u) * 0.8);
+    flex-direction: column; gap: calc(var(--u) * 0.8);
     padding-right: calc(var(--u) * 0.15);
   }
-  #aboutScroll::-webkit-scrollbar { display: none; }
+  #aboutScroll::-webkit-scrollbar, #aboutHelpScroll::-webkit-scrollbar { display: none; }
+  /* beta48：使用说明页（风格沿用开源声明卡片，增加分组小标题 / 步骤 / 提示条） */
+  .guideP { margin: 0; font-size: calc(var(--u) * 0.96); line-height: 1.68; color: rgba(255,255,255,0.80); }
+  .guideP + .guideP { margin-top: calc(var(--u) * 0.28); }
+  .guideP b, .guideP strong { color: #ffffff; font-weight: 700; }
+  .guideSubTitle {
+    margin: calc(var(--u) * 0.35) 0 0;
+    font-size: calc(var(--u) * 1.0); font-weight: 700; letter-spacing: 0.04em;
+    color: #ffffff;
+  }
+  .guideSubTitle:first-child { margin-top: 0; }
+  .guideSteps { display: flex; flex-direction: column; gap: calc(var(--u) * 0.42); margin: calc(var(--u) * 0.18) 0 0; }
+  .guideStep { display: flex; align-items: flex-start; gap: calc(var(--u) * 0.7); }
+  .guideStep .aboutIdx { width: calc(var(--u) * 1.72); height: calc(var(--u) * 1.72); margin-top: calc(var(--u) * 0.04); font-size: calc(var(--u) * 0.8); }
+  .guideStepTxt { flex: 1 1 auto; min-width: 0; font-size: calc(var(--u) * 0.94); line-height: 1.6; color: rgba(255,255,255,0.80); }
+  .guideStepTxt b, .guideStepTxt strong { color: #ffffff; font-weight: 700; }
+  .guideList { display: flex; flex-direction: column; gap: calc(var(--u) * 0.48); margin: calc(var(--u) * 0.1) 0 0; padding: 0; list-style: none; }
+  .guideList li {
+    position: relative; padding-left: calc(var(--u) * 1.05);
+    font-size: calc(var(--u) * 0.94); line-height: 1.62; color: rgba(255,255,255,0.80);
+  }
+  .guideList li::before {
+    content: ''; position: absolute; left: 0; top: calc(var(--u) * 0.62);
+    width: calc(var(--u) * 0.32); height: calc(var(--u) * 0.32); border-radius: 999px;
+    background: rgba(255,255,255,0.78);
+  }
+  .guideList li b, .guideList li strong { color: #ffffff; font-weight: 700; }
+  .guideNote {
+    margin: calc(var(--u) * 0.1) 0 0; padding: calc(var(--u) * 0.65) calc(var(--u) * 0.9);
+    border-radius: calc(var(--u) * 1.0);
+    background: rgba(127,196,255,0.08);
+    border: 1px solid rgba(127,196,255,0.20);
+    color: rgba(255,255,255,0.76); font-size: calc(var(--u) * 0.88); line-height: 1.55;
+  }
+  .guideLink { color: rgba(255,255,255,0.92); text-decoration: none; border-bottom: 1px solid rgba(255,255,255,0.28); }
   .aboutCard {
     display: flex; flex-direction: column; gap: calc(var(--u) * 0.55);
     padding: calc(var(--u) * 0.95) calc(var(--u) * 1.0) calc(var(--u) * 1.0);
@@ -3658,11 +3704,14 @@
   <div id="aboutOverlay">
     <div id="aboutBox" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
       <div id="aboutHead">
-        <div class="aboutBrand"><span class="bDot"></span><span class="bName">P7 SHOW</span><span class="bTag">开源声明</span></div>
+        <div class="aboutBrand"><span class="bDot"></span><span class="bName">P7 SHOW</span><span class="bTag" id="aboutBrandTag">开源声明</span></div>
         <button id="aboutCloseXBtn" type="button" title="关闭" aria-label="关闭">×</button>
       </div>
-      <div id="aboutTitle">开源声明</div>
-      <div id="aboutScroll">
+      <div id="aboutTabRow" role="tablist">
+        <button id="aboutTitle" class="aboutTab active" type="button" role="tab" aria-selected="true" aria-controls="aboutScroll">开源声明</button>
+        <button id="aboutHelpTab" class="aboutTab" type="button" role="tab" aria-selected="false" aria-controls="aboutHelpScroll">使用说明</button>
+      </div>
+      <div id="aboutScroll" class="aboutTabPage active" role="tabpanel">
         <div class="aboutCard">
           <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW（车机 3D 桌面）</span></div>
           <div class="aboutRow"><span class="aboutKey">作者</span><span class="aboutVal">Hades-Heyds</span></div>
@@ -3689,6 +3738,81 @@
         </div>
         <div class="about-warn">本软件免费开源 · 任何收费行为皆为诈骗</div>
         <div class="aboutLicense">LICENSE 摘要：本软件基于开源协议发布，允许个人学习、研究与非商业使用；禁止未经授权的商业转售、二次分发与倒卖，分发须保留版权声明与开源地址；使用本软件产生的一切后果由使用者自行承担。</div>
+      </div>
+      <div id="aboutHelpScroll" class="aboutTabPage" role="tabpanel">
+        <div class="aboutCard">
+          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a class="guideLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
+          <div class="guideP">免费开源，仅限个人学习研究，禁止倒卖；与官方无关，使用风险自担。</div>
+        </div>
+
+        <div class="aboutCard">
+          <div class="drawerGroupTitle">一、P7Show 介绍</div>
+          <div class="guideP">本应用是运行在小鹏 P7（8295P）车机上的 <strong>3D 车辆桌面</strong>：集成丰富的车模、界面自定义功能，具备集成车辆数据、SR、地图、音乐、导航信息的显示能力。</div>
+          <div class="guideP">不接任何链路也能当 3D 桌面使用；把下面三类“数据打通”后，才能显示车辆数据、SR 智驾图层和仪表小地图。</div>
+          <div class="guideP"><strong>首次使用顺序：</strong></div>
+          <div class="guideSteps">
+            <div class="guideStep"><span class="aboutIdx">1</span><div class="guideStepTxt">安装并打开，首次「开源声明」阅读 5 秒后同意。</div></div>
+            <div class="guideStep"><span class="aboutIdx">2</span><div class="guideStepTxt"><strong>读取车辆与导航数据</strong>：进入 <strong>设置 → 车辆数据连接</strong> 打开 ADB 连接。</div></div>
+            <div class="guideStep"><span class="aboutIdx">3</span><div class="guideStepTxt"><strong>SR / 仪表小地图显示</strong>：进入 <strong>设置 → 仪表链路</strong> 进行部署。</div></div>
+            <div class="guideStep"><span class="aboutIdx">4</span><div class="guideStepTxt">回到主界面，用右侧竖排按钮打开设置、车辆状态、SR 显示、地图显示。</div></div>
+          </div>
+        </div>
+
+        <div class="aboutCard">
+          <div class="drawerGroupTitle">二、数据链路设置说明</div>
+          <div class="guideSubTitle">1. 车辆信息数据与导航信息：</div>
+          <div class="guideP">打开 <strong>设置 → 车辆数据连接</strong>：</div>
+          <div class="guideP">打开<strong>ADB 连接</strong>按钮，弹出 ADB 授权并勾选以后记住。</div>
+
+          <div class="guideSubTitle">2. SR 链路：</div>
+          <div class="guideP">进入 <strong>链路部署页</strong>，<strong>SR 链路</strong>菜单：</div>
+          <div class="guideSteps">
+            <div class="guideStep"><span class="aboutIdx">1</span><div class="guideStepTxt">点 <strong>SR 部署（12 件全量）</strong>，等状态和日志完成。</div></div>
+            <div class="guideStep"><span class="aboutIdx">2</span><div class="guideStepTxt">点 <strong>仪表 SR</strong> 或 <strong>立即拉起取数</strong>，显示运行中并亮起绿色指示即为完成。</div></div>
+            <div class="guideStep"><span class="aboutIdx">3</span><div class="guideStepTxt">回主界面，点右侧 <strong>SR 开/关</strong> 打开图层。</div></div>
+            <div class="guideStep"><span class="aboutIdx">4</span><div class="guideStepTxt">挂 D 档即可看到 SR 效果和车速徽标。</div></div>
+            <div class="guideStep"><span class="aboutIdx">5</span><div class="guideStepTxt">点击 <strong>SR 链路移除（还原）</strong> 将会终止仪表 SR 采集进程并清除 SR 脚本。</div></div>
+          </div>
+          <div class="guideNote">右侧「SR 开/关」只是桌面图层显隐；仪表端进程开关在「仪表链路」页。</div>
+
+          <div class="guideSubTitle">3. 地图链路：</div>
+          <div class="guideP">进入 <strong>链路部署页</strong>，<strong>地图链路</strong>菜单：</div>
+          <div class="guideSteps">
+            <div class="guideStep"><span class="aboutIdx">1</span><div class="guideStepTxt">点 <strong>地图部署</strong>，等日志提示完成。</div></div>
+            <div class="guideStep"><span class="aboutIdx">2</span><div class="guideStepTxt">点击 <strong>仪表地图</strong>，显示运行中并亮起绿色指示即为完成。</div></div>
+            <div class="guideStep"><span class="aboutIdx">3</span><div class="guideStepTxt">回主界面，点右侧 <strong>地图 开/关</strong> 显示桌面小地图。</div></div>
+            <div class="guideStep"><span class="aboutIdx">4</span><div class="guideStepTxt">点击 <strong>地图链路移除</strong> 将会终止仪表小地图采集进程并清除地图脚本。</div></div>
+          </div>
+        </div>
+
+        <div class="aboutCard">
+          <div class="drawerGroupTitle">三、主界面功能</div>
+          <ul class="guideList">
+            <li><strong>左上角</strong>：双击名称可改自定义名称；显示电量、续航、电量条；旁边是档位/车速（D 档且有 SR 车速时显示速度和 ACC/LCC/NGP 徽标）。</li>
+            <li><strong>右侧竖排入口</strong>：最上方按钮收起/展开，下面依次是 <strong>设置 / 车辆状态 / SR 开/关 / 地图 开/关</strong>。</li>
+            <li><strong>3D 操作</strong>：单指拖动旋转，双指捏合缩放；放大到底进入车内视角（单指拖动转头），缩小退出。</li>
+            <li><strong>默认视角 / 记忆角度</strong>：两按钮右侧显示当前场景状态「开/关」，切档或切分屏时自动刷新。点「记忆角度」保存当前场景角度（记忆角度开 / 默认视角关），切回该场景自动恢复；点「默认视角」清除该场景记忆并回预设（默认视角开 / 记忆角度关）。共 6 个场景：P/非 P × 三分屏/七分屏/全屏。</li>
+            <li><strong>常用开关</strong>：随时间同步（自动切白天/黄昏/夜晚）、天空随 GPS 朝向旋转、退出前台浮窗、D档地图。</li>
+            <li><strong>预览页</strong>：可预览 SR（mock）、场景、天气（晴/雨/雪）、车门、车灯、充电模式。</li>
+            <li><strong>车辆自定义</strong>：可自定义车身/内饰/轮毂/镀铬颜色。</li>
+            <li><strong>天气显示</strong>：可根据当地天气显示晴/雨/雪天，也可自定义显示天气。</li>
+            <li><strong>歌词显示</strong>：车模界面显示 3D 悬浮歌词，退出应用界面后可显示歌词浮窗，点击浮窗可返回车模界面。</li>
+            <li><strong>音乐卡片</strong>：显示歌曲、歌手信息、专辑封面、进度条，并可控制播放与切歌。点击专辑封面跳转至车机自带音乐应用。</li>
+            <li><strong>导航卡片</strong>：同步显示车机地图与导航路线，点击卡片可跳转至车机导航应用。</li>
+            <li><strong>车辆状态</strong>：车辆状态页显示当前车辆胎压、续航等状态。</li>
+            <li><strong>界面元素自定义</strong>：频谱、歌词等界面元素可自定义颜色与开关。</li>
+          </ul>
+          <div class="guideNote">更多玩法功能自行探索。</div>
+        </div>
+
+        <div class="aboutCard">
+          <div class="drawerGroupTitle">四、注意</div>
+          <div class="guideSteps">
+            <div class="guideStep"><span class="aboutIdx">1</span><div class="guideStepTxt">P7Show 是桌面显示增强应用，不替代原车仪表、导航与驾驶辅助，驾驶时以实车仪表和道路情况为准。</div></div>
+            <div class="guideStep"><span class="aboutIdx">2</span><div class="guideStepTxt">仪表链路只通过 App 内的部署/拉起/移除按钮操作，不自行修改仪表系统文件。</div></div>
+            <div class="guideStep"><span class="aboutIdx">3</span><div class="guideStepTxt">实时天气需联网；无网络不影响桌面、自定义和离线预览。</div></div>
+          </div>
+        </div>
       </div>
       <button id="aboutCloseBtn" type="button">关闭</button>
     </div>
@@ -9730,9 +9854,32 @@
       var aboutCloseBtn = document.getElementById('aboutCloseBtn');
       var aboutCloseXBtn = document.getElementById('aboutCloseXBtn');
       var aboutScrollEl = document.getElementById('aboutScroll');
+      var aboutTitle = document.getElementById('aboutTitle');
+      var aboutHelpScrollEl = document.getElementById('aboutHelpScroll');
+      var aboutHelpTab = document.getElementById('aboutHelpTab');
+      var aboutBrandTag = document.getElementById('aboutBrandTag');
       var drawerTopCard = document.getElementById('drawerTopCard');
       var ABOUT_SEEN_KEY = 'p7showAboutAccepted_v1';
       var aboutAccepted = false, aboutLocked = false, aboutTimer = null, aboutCountdown = 0;
+      // beta48：开源声明 / 使用说明页签切换（两个页面同一弹窗内切换，滚动位置各自独立）
+      function aboutSetTab(tab) {
+        var help = (tab === 'help');
+        if (aboutScrollEl) aboutScrollEl.classList.toggle('active', !help);
+        if (aboutHelpScrollEl) aboutHelpScrollEl.classList.toggle('active', help);
+        if (aboutTitle) {
+          aboutTitle.classList.toggle('active', !help);
+          aboutTitle.setAttribute('aria-selected', help ? 'false' : 'true');
+        }
+        if (aboutHelpTab) {
+          aboutHelpTab.classList.toggle('active', help);
+          aboutHelpTab.setAttribute('aria-selected', help ? 'true' : 'false');
+        }
+        if (aboutBrandTag) aboutBrandTag.textContent = help ? '使用说明' : '开源声明';
+        try {
+          if (help) { if (aboutHelpScrollEl) aboutHelpScrollEl.scrollTop = 0; }
+          else if (aboutScrollEl) aboutScrollEl.scrollTop = 0;
+        } catch (eTab) {}
+      }
       try { aboutAccepted = localStorage.getItem(ABOUT_SEEN_KEY) === '1'; } catch (e) {}
       function aboutSetLocked(sec) {
         if (aboutTimer) { clearInterval(aboutTimer); aboutTimer = null; }
@@ -9763,7 +9910,9 @@
       function openAbout(opts) {
         if (!aboutOverlayEl) return;
         var first = !!(opts && opts.firstRun);
+        aboutSetTab((opts && opts.tab === 'help') ? 'help' : 'about');
         if (aboutScrollEl) aboutScrollEl.scrollTop = 0;
+        if (aboutHelpScrollEl) aboutHelpScrollEl.scrollTop = 0;
         aboutOverlayEl.classList.add('open');
         if (first) { aboutSetLocked(5); }
         else if (!aboutLocked) {
@@ -9788,9 +9937,12 @@
           if (e && (e.key === 'Enter' || e.key === ' ')) { if (e.preventDefault) e.preventDefault(); openAbout(); }
         });
       }
+      if (aboutTitle) aboutTitle.addEventListener('click', function () { aboutSetTab('about'); });
+      if (aboutHelpTab) aboutHelpTab.addEventListener('click', function () { aboutSetTab('help'); });
       if (aboutCloseBtn) aboutCloseBtn.addEventListener('click', function () { closeAbout(); });
       if (aboutCloseXBtn) aboutCloseXBtn.addEventListener('click', function () { closeAbout(); });
       if (aboutOverlayEl) aboutOverlayEl.addEventListener('click', function (e) { if (e.target === aboutOverlayEl) closeAbout(); });
+      aboutSetTab('about');
       // 首次启动自动弹出（等首帧布局完成后），5 秒阅读期结束并点击按钮后才算已读
       if (!aboutAccepted) {
         setTimeout(function () { if (!aboutAccepted) openAbout({ firstRun: true }); }, 800);
