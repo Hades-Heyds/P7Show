@@ -10093,6 +10093,10 @@
         // beta35：电量同步给原生后台浮窗（-1 表示无数据）
         floatSocVal = (soc === null) ? -1 : Math.round(Math.max(0, Math.min(100, soc)));
         pushFloatInfo();
+        // beta49：续航行/电量条内容或宽度变化后，下一帧再校正一次时钟顶边，避免偶发压电量条
+        try {
+          requestAnimationFrame(function () { try { syncClockTopToRange(); } catch (eSC2) { } });
+        } catch (eSC3) { try { syncClockTopToRange(); } catch (eSC4) { } }
       }
       updateRangeModule(); // 启动时以空快照占位
       // ---------- v2.2.3-beta6：档位车速模块（自定义名称右侧） ----------
@@ -14895,6 +14899,24 @@
       //       top/left/字号/间距统一换算为物理 px（三分屏/全屏/七分屏三模式视觉一致）；
       //       安全区偏移 = 状态栏物理高度 / dpr 的 CSS px，直接叠加在 top 上；
       //       日期模块（#clockWeek/#clockDay）三分屏保持原大小不放大，其余模式对齐七分屏。
+      /* beta49：时钟顶边始终跟随 #rangeModule 实际底边（修复七分屏等场景偶发时钟压到电量条：
+       * 导航卡切换 / 分屏切换 / 续航行数据刷新 / 歌名封面变化等时机都可能让 rangeModule 高度后变，
+       * 仅靠 applyStatusBarSafeArea 单次测量会留下旧 top；这里统一按实时 rect 校正，并留 1px 安全间隙）。 */
+      function syncClockTopToRange(force) {
+        var ck = document.getElementById('clock');
+        var rm = document.getElementById('rangeModule');
+        if (!ck || !rm) return false;
+        var rb = rm.getBoundingClientRect();
+        if (!rb || rb.height < 1 || rb.bottom <= 0) return false;
+        var want = Math.ceil(rb.bottom) + 1;
+        var cur = parseFloat(ck.style.top);
+        if (force || !isFinite(cur) || Math.abs(cur - want) > 0.4) {
+          ck.style.top = Math.max(0, want) + 'px';
+          return true;
+        }
+        return false;
+      }
+      window.__p7SyncClockTop = syncClockTopToRange;
       function applyStatusBarSafeArea() {
         var iw = window.innerWidth, ih = window.innerHeight;
         if (iw < 10 || ih < 10) return; // 切屏瞬间布局未更新，保持上次值
@@ -15030,6 +15052,7 @@
             clockTopPx = Math.round(parseFloat(topPx(15 - lift)) || 0);
           }
           clock.style.top = Math.max(0, clockTopPx) + 'px';
+          try { syncClockTopToRange(true); } catch (eSC0) { }
         }
         var clockTime = document.getElementById('clockTime');
         if (clockTime) {
@@ -15087,12 +15110,10 @@
           var ck = document.getElementById('clock');
           var rm = document.getElementById('rangeModule');
           if (!ck || !rm) return;
-          var rb = rm.getBoundingClientRect();
-          if (!rb || rb.bottom <= 0) return;
           ck.style.left = leftPx(2.4);
           ck.style.paddingLeft = '';
           ck.style.marginLeft = '';
-          ck.style.top = Math.max(0, Math.round(rb.bottom)) + 'px';
+          try { syncClockTopToRange(true); } catch (eSC1) { }
         })();
         // v2.2.18-mmbig：时间日期必须紧贴电量条下方，不再为避让底部频谱条而整体上移；
         // 下方小地图模块在 measure() 内按「剩余高度」自适应收缩，保证不压频谱条。
@@ -20660,6 +20681,21 @@
 
       applyStatusBarSafeArea();
       window.addEventListener('resize', applyStatusBarSafeArea);
+      // beta49：监听左上续航模块/子元素尺寸变化，持续兜底同步时钟顶边；另加低频轮询兜底旧 WebView
+      (function watchClockTop() {
+        function sync() { try { syncClockTopToRange(); } catch (eWCT) { } }
+        try {
+          if (window.ResizeObserver) {
+            var ro = new ResizeObserver(sync);
+            ['rangeModule', 'rangeLeft', 'rangeMain', 'rangeSub', 'rangeInfoRow', 'rangeBar', 'rangeName', 'gearSpeedWrap'].forEach(function (id) {
+              var n = document.getElementById(id);
+              if (n) ro.observe(n);
+            });
+          }
+        } catch (eRO) { }
+        setInterval(sync, 800);
+        window.addEventListener('resize', function () { setTimeout(sync, 0); setTimeout(sync, 120); });
+      })();
       animate();
 
 /* ===================== v2.3.0-wx1：晴/雨/雪三态天气 · 仅新增雨雪粒子层 =====================
@@ -21393,6 +21429,8 @@
         el.card.style.setProperty('--nh', nh + 'px');
         fitNavMeta();
         alignRangeBar();
+        // beta49：导航卡布局/显隐后同步校正时钟顶边，避免导航卡切换后时钟压到电量条
+        try { if (window.__p7SyncClockTop) window.__p7SyncClockTop(); } catch (eSCN) { }
       }
       /* beta36 r10：三分屏电量条与导航卡片居中对齐——空槽底槽显示后整条电量条（已用+空槽）才是完整长度：
          宽度不超过卡片内宽（左右各留 5% 卡片宽做边距），并通过平移 #rangeModule 让电量条水平中心 = 导航卡片中心；
@@ -21482,6 +21520,11 @@
           document.body.classList.toggle('nav-card-on', show);
           document.body.classList.remove('nav-guide-on');
         }
+        // beta49：导航卡显隐切换后立即 + 下一帧校正时钟顶边（时钟在 nav-card-on 时仅 visibility:hidden）
+        try {
+          if (window.__p7SyncClockTop) window.__p7SyncClockTop(true);
+          requestAnimationFrame(function () { try { if (window.__p7SyncClockTop) window.__p7SyncClockTop(); } catch (eSCN0) { } });
+        } catch (eSCN1) { }
         if (!show) { navStartDist = -1; layout(); return; }
 
         /* 主行：下一个路口方向图标 + 距离 + 路名 */
