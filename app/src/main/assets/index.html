@@ -109,16 +109,17 @@
      颜色不再写死，统一继承 --lyric-color（调试页 range 组可单独微调字号/字重/间距/偏移）。 */
   #rangeSub { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5vw; margin-top: 0.8vw; }
   #rangeInfoRow { display: flex; align-items: center; gap: 0.7vw; white-space: nowrap; line-height: 1; color: var(--lyric-color, #ffffff); }
-  #rangeInfoBatt { position: relative; width: 1.7vw; height: 0.92vw; border-radius: 0.2vw; background: rgba(255,255,255,0.95); flex: none; }
-  #rangeInfoBatt::after { content: ''; position: absolute; right: -0.28vw; top: 50%; transform: translateY(-50%); width: 0.2vw; height: 0.4vw; border-radius: 0 0.12vw 0.12vw 0; background: rgba(255,255,255,0.95); }
+  /* beta44：电量图标改为「圆圈内闪电」，整体高度与原电池图标一致 */
+  #rangeInfoBatt { position: relative; width: 1.05vw; height: 0.95vw; border-radius: 0; background: none; flex: none; color: rgba(255,255,255,0.96); }
+  #rangeInfoBatt::after { content: none; display: none; }
+  #rangeInfoBatt svg { display: block; width: 100%; height: 100%; overflow: visible; }
   #rangeBattPct { font-size: 2.1vw; font-weight: 500; line-height: 1; letter-spacing: 0.01em; }
   #rangeKmVal { font-size: 2.1vw; font-weight: 500; line-height: 1; letter-spacing: 0.01em; }
   #rangeKmUnit { font-size: 1.35vw; font-weight: 400; line-height: 1; opacity: 0.85; margin-left: 0.12em; }
   .rangeSep { font-size: 1.7vw; line-height: 1; opacity: 0.4; }
   /* v2.3.0beta43：全屏模式左上电量百分比/续航字号与七分屏一致（按最近七分屏视口宽/全屏视口宽折算 vw，默认 0.6314） */
   body.split-full #rangeInfoRow { gap: calc(0.7vw * var(--p7-rf-scale, 0.6314)); }
-  body.split-full #rangeInfoBatt { width: calc(1.7vw * var(--p7-rf-scale, 0.6314)); height: calc(0.92vw * var(--p7-rf-scale, 0.6314)); border-radius: calc(0.2vw * var(--p7-rf-scale, 0.6314)); }
-  body.split-full #rangeInfoBatt::after { right: calc(-0.28vw * var(--p7-rf-scale, 0.6314)); width: calc(0.2vw * var(--p7-rf-scale, 0.6314)); height: calc(0.4vw * var(--p7-rf-scale, 0.6314)); border-radius: 0 calc(0.12vw * var(--p7-rf-scale, 0.6314)) calc(0.12vw * var(--p7-rf-scale, 0.6314)) 0; }
+  body.split-full #rangeInfoBatt { width: calc(1.05vw * var(--p7-rf-scale, 0.6314)); height: calc(0.95vw * var(--p7-rf-scale, 0.6314)); }
   body.split-full #rangeBattPct,
   body.split-full #rangeKmVal { font-size: calc(2.1vw * var(--p7-rf-scale, 0.6314)); }
   body.split-full #rangeKmUnit { font-size: calc(1.35vw * var(--p7-rf-scale, 0.6314)); }
@@ -1884,35 +1885,31 @@
   body.sky-daylight #rangeName { color: #1a1a1a; text-shadow: none; } /* beta25：自定义名称沿用原续航数值深灰近黑 */
   /* beta26：daylight 场景档位字母改黑色（与自定义名称同色系），去掉描边/阴影 */
   body.sky-daylight #gearSpeedVal { color: #1a1a1a; -webkit-text-stroke: 0; text-shadow: none; }
-  /* beta26：twilight 场景——自定义名称 / 档位 统一「白字 + 黑描边」，
-     解决黄昏亮背景下纯白字对比不足的问题（描边量以 vh 计，随屏高同步缩放） */
-  body.sky-twilight #rangeName,
-  body.sky-twilight #gearSpeedVal {
-    color: #ffffff;
-    /* v1.49：弃用 -webkit-text-stroke（会向内侵占白色字形），改用零模糊多方向
-       text-shadow 在字形外侧合成实心黑边：轴向外扩 0.11vh、斜向 0.078vh，
-       宽度以 vh 计随屏高同步缩放；末尾保留一层柔和投影。 */
-    -webkit-text-stroke: 0;
-    text-shadow:
-      0 0.11vh 0 rgba(0,0,0,0.95),
-      0 -0.11vh 0 rgba(0,0,0,0.95),
-      0.11vh 0 0 rgba(0,0,0,0.95),
-      -0.11vh 0 0 rgba(0,0,0,0.95),
-      0.078vh 0.078vh 0 rgba(0,0,0,0.95),
-      -0.078vh 0.078vh 0 rgba(0,0,0,0.95),
-      0.078vh -0.078vh 0 rgba(0,0,0,0.95),
-      -0.078vh -0.078vh 0 rgba(0,0,0,0.95),
-      0 1px 2px rgba(0,0,0,0.9);
+  /* beta44：twilight 场景字体统一「纯白字 + 高对比黑色描边/阴影」——
+     自定义名称 / 日期时间 / 档位速度 / 续航行 / 歌词（播放与前后句）全部共用同一套阴影；
+     歌词本身颜色/透明度不变，只加黑阴影。em 口径随各元素字号同比缩放。 */
+  body.sky-twilight {
+    --p7-tw-shadow:
+      0 0.055em 0 rgba(0,0,0,0.98),
+      0 -0.055em 0 rgba(0,0,0,0.98),
+      0.055em 0 0 rgba(0,0,0,0.98),
+      -0.055em 0 0 rgba(0,0,0,0.98),
+      0.039em 0.039em 0 rgba(0,0,0,0.98),
+      -0.039em 0.039em 0 rgba(0,0,0,0.98),
+      0.039em -0.039em 0 rgba(0,0,0,0.98),
+      -0.039em -0.039em 0 rgba(0,0,0,0.98),
+      0 0.12em 0.26em rgba(0,0,0,0.96),
+      0 0 0.16em rgba(0,0,0,0.95);
   }
-  /* beta73：twilight 时间日期 = 白色字 + 灰黑柔和阴影，取消原有实心描边（em 口径，与字号同比） */
+  body.sky-twilight #rangeName,
+  body.sky-twilight #gearSpeedVal,
   body.sky-twilight #clock,
   body.sky-twilight #clockTime,
-  body.sky-twilight #clockDate {
+  body.sky-twilight #clockDate,
+  body.sky-twilight #rangeInfoRow {
     color: #ffffff;
     -webkit-text-stroke: 0;
-    text-shadow:
-      0 0 0.22em rgba(52,56,64,0.9),
-      0 0.07em 0.16em rgba(32,36,44,0.8);
+    text-shadow: var(--p7-tw-shadow);
   }
   /* beta36 r10：电量条空槽底色——上方基础规则 #rangeBar 的 background 在 WebView CSSOM 中未生效（计算值为 transparent），
      这里用 body #rangeBar 更高优先级重新声明，已消耗部分（绿色 #rangeBarFill）之外的槽位显示半透明底槽 */
@@ -1934,10 +1931,11 @@
     color: var(--lyric-color, #101319);
     text-shadow: 0 0.01em 0.10em rgba(255,255,255,0.55), 0 0.04em 0.055em rgba(255,255,255,0.45);
   }
-  /* beta73：twilight 当前句白字 + 灰黑柔和阴影，取消实心描边 */
+  /* beta44：twilight 歌词（当前句与前后句）字体/颜色/透明度保持原样，仅统一加黑色高对比阴影 */
+  body.sky-twilight .lyric-line,
   body.sky-twilight .lyric-line.active {
-    color: #ffffff;
-    text-shadow: 0 0 0.22em rgba(52,56,64,0.9), 0 0.07em 0.16em rgba(32,36,44,0.8);
+    -webkit-text-stroke: 0;
+    text-shadow: var(--p7-tw-shadow);
   }
   /* v1.40：新控件在 daylight / twilight 下的半透明灰覆盖 */
   body.sky-daylight #adbConfigTitle,
@@ -2158,6 +2156,7 @@
 
   /* ---- 分类菜单 ---- */
   #drawerMenu { flex: 0 0 auto; display: flex; flex-direction: column; gap: calc(var(--u) * 0.72); }
+  #drawerLinkRow { flex: 0 0 auto; display: flex; flex-direction: column; gap: calc(var(--u) * 0.72); }
   .drawerMenuItem {
     display: flex; align-items: center; gap: calc(var(--u) * 0.8);
     width: 100%; box-sizing: border-box; text-align: left;
@@ -2249,7 +2248,7 @@
   body.split-13 #drawerTopCard { padding: calc(var(--u) * 0.7) calc(var(--u) * 0.8); }
   body.split-13 #meterLinkRow { flex-direction: column; }
   body.split-13 #drawerSceneWrap { flex-wrap: wrap; }
-  body.split-full #drawerMenu { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 0.7); }
+  body.split-full #drawerMenu, body.split-full #drawerLinkRow { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 0.7); }
   body.split-full #drawerMenu .drawerMenuItem { height: 100%; }
   body.split-full #drawerMenu .drawerMenuItem:last-child:nth-child(odd) { grid-column: 1 / -1; }
   body.split-full .drawerItemSub { white-space: normal; }
@@ -2283,6 +2282,7 @@
   /* ---- 首页：顶部卡片 + 常用开关 + 分类菜单 ---- */
   #drawerTopCard { padding: calc(var(--u) * 0.78) calc(var(--u) * 0.9); }
   #drawerMenu { gap: calc(var(--u) * 0.62); }
+  #drawerLinkRow { gap: calc(var(--u) * 0.62); }
   .drawerMenuItem {
     background: linear-gradient(135deg, rgba(255,255,255,0.085), rgba(255,255,255,0.035));
     border: 1px solid rgba(255,255,255,0.10);
@@ -2508,7 +2508,7 @@
   body.split-13 #homeQuickWrap .skyBtn { font-size: calc(var(--u) * 0.94); padding: calc(var(--u) * 0.58) calc(var(--u) * 0.9); }
   body.split-13 #linkPageBody #meterLinkRow { flex-direction: column; }
   body.split-13 .drawerGroup #drawerSceneWrap { flex-wrap: wrap; }
-  body.split-full #drawerMenu { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 0.62); }
+  body.split-full #drawerMenu, body.split-full #drawerLinkRow { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 0.62); }
   body.split-full #drawerMenu .drawerMenuItem:last-child:nth-child(odd) { grid-column: 1 / -1; }
 
     /* ===================== v2.3.0beta19：设置页「磨砂玻璃」重做 =====================
@@ -2988,7 +2988,7 @@
              v2.3.0beta36：到达剩余里程不再挂在电量行（原「剩余 剩XXkm」字号不协调且与卡片重复），
              统一收进导航卡片底部小字「到达剩余 XX公里」；电量行只保留 电量% · 剩余续航 km。 -->
         <div id="rangeInfoRow">
-          <span id="rangeInfoBatt"></span>
+          <span id="rangeInfoBatt" aria-hidden="true"><svg viewBox="0 0 24 22" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="11" r="9.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13.2 4.1 7.6 11.8h3.7l-0.9 6.1 5.7-7.9h-3.7z" fill="currentColor"/></svg></span>
           <span id="rangeBattPct">--</span>
           <span class="rangeSep" id="rangeSepKm">·</span>
           <span id="rangeKm"><span id="rangeKmVal">--</span><span id="rangeKmUnit">km</span></span>
@@ -3233,6 +3233,19 @@
           <span id="openSourceArrow" aria-hidden="true">›</span>
         </div>
       </div>
+      <!-- beta44：仪表链路 / 车辆数据连接 移到开源声明下、常用开关上方 -->
+      <div id="drawerLinkRow">
+        <button id="drawerLinkMenuBtn" class="drawerMenuItem" type="button">
+          <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>
+          <span class="drawerItemText"><span class="drawerItemTitle">仪表链路</span><span class="drawerItemSub">仪表进程 · 链路部署 · 日志</span></span>
+          <span class="drawerItemArrow">›</span>
+        </button>
+        <button id="drawerAdbMenuBtn" class="drawerMenuItem" type="button">
+          <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v3a6 6 0 0 1-12 0V7z"/><path d="M12 16v6"/></svg></span>
+          <span class="drawerItemText"><span class="drawerItemTitle">车辆数据连接</span><span class="drawerItemSub">ADB 主机/端口 · 连接状态</span></span>
+          <span class="drawerItemArrow">›</span>
+        </button>
+      </div>
       <div class="drawerGroup" id="homeQuickCard">
         <div class="drawerGroupTitle">常用开关</div>
         <div id="homeQuickWrap">
@@ -3242,6 +3255,7 @@
           <button id="drawerDMapBtn" class="skyBtn" type="button">D档地图：关</button>
           <div id="drawerViewModeWrap">
             <button id="drawerDefaultViewBtn" class="skyBtn" type="button">恢复默认归位视角</button>
+            <button id="drawerRememberViewBtn" class="skyBtn" type="button" aria-pressed="false">记忆角度</button>
           </div>
         </div>
       </div>
@@ -3259,16 +3273,6 @@
         <button id="drawerPreviewMenuBtn" class="drawerMenuItem" type="button">
           <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
           <span class="drawerItemText"><span class="drawerItemTitle">预览</span><span class="drawerItemSub">场景 · 灯光 · 车门 · 天气</span></span>
-          <span class="drawerItemArrow">›</span>
-        </button>
-        <button id="drawerLinkMenuBtn" class="drawerMenuItem" type="button">
-          <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1"/><path d="M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1"/></svg></span>
-          <span class="drawerItemText"><span class="drawerItemTitle">仪表链路</span><span class="drawerItemSub">仪表进程 · 链路部署 · 日志</span></span>
-          <span class="drawerItemArrow">›</span>
-        </button>
-        <button id="drawerAdbMenuBtn" class="drawerMenuItem" type="button">
-          <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v5M15 2v5"/><path d="M6 7h12v3a6 6 0 0 1-12 0V7z"/><path d="M12 16v6"/></svg></span>
-          <span class="drawerItemText"><span class="drawerItemTitle">车辆数据连接</span><span class="drawerItemSub">ADB 主机/端口 · 连接状态</span></span>
           <span class="drawerItemArrow">›</span>
         </button>
         <button id="drawerVehicleMenuBtn" class="drawerMenuItem" type="button">
@@ -4483,7 +4487,9 @@
       function lensDefaultDist() {
         try {
           var k = (typeof getCaseKey === 'function') ? getCaseKey() : 'P7';
-          var p = caseDefaultPos[k], t = caseDefaultTarget[k];
+          // beta44：记忆角度生效时以记忆距离作为镜头远近基准
+          var p = (typeof effectiveCasePos === 'function') ? effectiveCasePos(k) : caseDefaultPos[k];
+          var t = (typeof effectiveCaseTarget === 'function') ? effectiveCaseTarget(k) : caseDefaultTarget[k];
           if (p && t && isFinite(p.x) && isFinite(t.x)) {
             var d = p.distanceTo(t);
             if (d > 0.5) return d;
@@ -6888,7 +6894,8 @@
         //   彻底避免开门后定距漂移；拿不到时回退到上面用基准盒算出的 d。
         try {
           var _k = (typeof getCaseKey === 'function') ? getCaseKey() : null;
-          var _dp = _k ? caseDefaultPos[_k] : null, _dt = _k ? caseDefaultTarget[_k] : null;
+          var _dp = _k ? ((typeof effectiveCasePos === 'function') ? effectiveCasePos(_k) : caseDefaultPos[_k]) : null;
+          var _dt = _k ? ((typeof effectiveCaseTarget === 'function') ? effectiveCaseTarget(_k) : caseDefaultTarget[_k]) : null;
           if (_dp && _dt && isFinite(_dp.x) && isFinite(_dt.x)) {
             var _dd = Math.sqrt(Math.pow(_dp.x - _dt.x, 2) + Math.pow(_dp.y - _dt.y, 2) + Math.pow(_dp.z - _dt.z, 2));
             if (isFinite(_dd) && _dd > 0.5 && _dd < 30) d = _dd;
@@ -7134,6 +7141,43 @@
         caseCustomTarget[_ck] = new THREE.Vector3();
         caseCustomSet[_ck] = false;
       }
+      /* beta44：6 场景记忆角度（P/非P × 三分屏/七分屏/全屏）——localStorage 持久化，
+       * 记录相机相对视角 {yaw(水平方位°), pitch(俯仰°), dist}（与 CASE_VIEW_ANGLE 同口径）。
+       * 切到某场景时优先用记忆视角；点「恢复默认归位视角」清除当前场景记忆并回代码预设。 */
+      var CASE_VIEW_LS = 'p7showCaseViews_v1';
+      var caseViewMem = {};
+      (function loadCaseViewMem() {
+        try {
+          var raw = localStorage.getItem(CASE_VIEW_LS);
+          if (!raw) return;
+          var o = JSON.parse(raw);
+          if (!o || typeof o !== 'object') return;
+          for (var i = 0; i < CASE_KEYS.length; i++) {
+            var k = CASE_KEYS[i], m = o[k];
+            if (m && isFinite(m.yaw) && isFinite(m.pitch) && isFinite(m.dist) && Number(m.dist) > 0.5) {
+              caseViewMem[k] = { yaw: Number(m.yaw), pitch: Number(m.pitch), dist: Number(m.dist) };
+            }
+          }
+        } catch (eVM) { caseViewMem = {}; }
+      })();
+      function saveCaseViewMem() {
+        try { localStorage.setItem(CASE_VIEW_LS, JSON.stringify(caseViewMem)); } catch (eSV) { }
+      }
+      function applyCaseViewMemToCustom() {
+        for (var i = 0; i < CASE_KEYS.length; i++) {
+          var k = CASE_KEYS[i], m = caseViewMem[k];
+          if (!m) continue;
+          var tp = caseDefaultTarget[k];
+          if (!tp || !isFinite(tp.x) || !isFinite(tp.y) || !isFinite(tp.z)) continue;
+          var ry = m.yaw * Math.PI / 180, rp = m.pitch * Math.PI / 180;
+          var dir = new THREE.Vector3(Math.sin(ry) * Math.cos(rp), Math.sin(rp), Math.cos(ry) * Math.cos(rp));
+          caseCustomTarget[k].copy(tp);
+          caseCustomPos[k].copy(tp).addScaledVector(dir, m.dist);
+          caseCustomSet[k] = true;
+        }
+      }
+      function effectiveCasePos(k) { return caseCustomSet[k] ? caseCustomPos[k] : caseDefaultPos[k]; }
+      function effectiveCaseTarget(k) { return caseCustomSet[k] ? caseCustomTarget[k] : caseDefaultTarget[k]; }
       // ---------- v2.2.3：六档归位视角角度表（唯一天然真源，computeAllCasePoses / nativeApplyCase 一律以它为准） ----------
       // 坐标系：车头朝 +z、驾驶员右侧 +x、上 +y（与模型一致）。
       // viewYaw：相机相对车身的水平方位角（度），观察方向 = 从相机指向车身，机位方向 dir = (sin(yaw),0,cos(yaw))：
@@ -7147,8 +7191,9 @@
         P7:    { yaw: 45,  pitch: 1.0,  name: 'P档七分屏·车头右前45°' },
         PFull: { yaw: 22,  pitch: 2.0,  name: 'P档全屏·车头偏右22°' },
         N13:   { yaw: 180, pitch: 12.0, name: '非P档三分屏·正车尾抬高12°' },
-        N7:    { yaw: 200, pitch: 12.0, name: '非P档七分屏·车尾偏20°（车左后方）' },
-        NFull: { yaw: -90, pitch: 1.0,  name: '非P档全屏·车身正右侧' }
+        /* beta44：非 P 档默认镜头按用户附图调整：七分屏=左后 3/4（图三），全屏=更偏左侧的左后 3/4（图二） */
+        N7:    { yaw: 160, pitch: 12.0, name: '非P档七分屏·左后3/4（图三）' },
+        NFull: { yaw: 145, pitch: 14.0, name: '非P档全屏·左后3/4（图二）' }
       };
       function caseViewAngleOf(k) { return CASE_VIEW_ANGLE[k] || CASE_VIEW_ANGLE.P7; }
       function caseViewDir(k) {
@@ -7267,8 +7312,8 @@
       // ---------- v28：6 情况默认视角计算（模型加载 / 窗口尺寸变化时调用一次，全部算好） ----------
       // P13=P档三分屏：正对车头（车头正面）；P7=P档七分屏：车头右前45°（保持现状）；
       // PFull=P档全屏：P7 方向、距离×1.25；
-      // N13=非P档三分屏：正对车尾（保持现状，俯仰12°）；N7=非P档七分屏：正后方水平偏航20°（车左后方）；
-      // NFull=非P档全屏：车身正右侧（-x 侧，充电视角的镜像侧；v2.2.4-beta6 由 +x 侧改到另一侧）、距离=充电视角距离×2
+      // N13=非P档三分屏：正对车尾（保持现状，俯仰12°）；N7=非P档七分屏：左后3/4 视角（beta44，图三）；
+      // NFull=非P档全屏：更偏左侧的左后 3/4 视角（beta44，图二），距离=充电视角距离×2
       function computeAllCasePoses() {
         // v2.2.3：六档方向一律取自 CASE_VIEW_ANGLE 角度表（不再用 fwd/right 拼方向，方向失配时六档会退化成同一机位）；
         //   距离仍按可见包围盒的投影占屏比定距。
@@ -7343,6 +7388,8 @@
         var dHs = phs.x / (0.98 * tanH);
         var dCharge = Math.max(dVs, dHs) * 1.25 * 1.25 * 1.17;
         put('NFull', dCharge * 2);
+        /* beta44：默认位姿重算后，把 6 场景记忆角度同步成新的 caseCustomPos/Target（模型中心可能随加载/换轮毂变化） */
+        applyCaseViewMemToCustom();
         // 诊断：打印六档目标角度与距离（验收「六档 yaw 互不相同」）
         var _sum = [];
         for (var _i = 0; _i < CASE_KEYS.length; _i++) {
@@ -7594,8 +7641,8 @@
       // v31：NATIVE 六视角落地——由 6 套 caseDefaultPos 反推原生 yaw/pitch/dist（原实现固定 cameraPreset(0)，全屏/分屏视角无差异）
       // beta56：自定义归位视角已取消，恒取该情况的代码默认机位
       function nativeApplyCase(k) {
-        var pp = caseDefaultPos[k];
-        var tp = caseDefaultTarget[k];
+        var pp = effectiveCasePos(k);
+        var tp = effectiveCaseTarget(k);
         var a = caseViewAngleOf(k);
         var dx = 0, dy = 0, dz = 0, dist = 0;
         if (pp && tp) {
@@ -7630,17 +7677,14 @@
           + ' | after yaw=' + rad2deg(nativeYaw).toFixed(1) + '° pitch=' + rad2deg(nativePitch).toFixed(1) + '° dist=' + nativeDist.toFixed(2)
           + ' | NATIVE=' + NATIVE + ' model=' + (!!model));
       }
-      // 归位到指定情况（key）的代码默认视角：清除该情况自定义记录并立即归位
+      // 归位到指定情况（key）：有记忆角度用记忆视角，否则用代码默认视角；「恢复默认」才清除记忆
       function applyCaseDefault(k) {
         // v2.2.3：充电场景进行中不动作，避免充电机位被档位/分屏归位覆盖
         if (chargeSceneActive) {
           console.log('[CASE] applyCaseDefault skip k=' + k + ' (chargeSceneActive=true，不覆盖充电机位)');
           return;
         }
-        caseCustomSet[k] = false;
-        if (k[0] === 'P') lyricCustomAnglesP = null;
-        else lyricCustomAnglesNonP = null;
-        var _dp = caseDefaultPos[k], _dt = caseDefaultTarget[k];
+        var _dp = effectiveCasePos(k), _dt = effectiveCaseTarget(k);
         // v2.2.3：位姿有效性校验增加 |pos−target|>0.5（旧实现只查 x 是否有限，全零位姿被当成有效 → 归位落到错误机位）
         function _poseOk(pv, tv) {
           if (!pv || !tv) return false;
@@ -7649,7 +7693,7 @@
         }
         if (!_poseOk(_dp, _dt)) {
           computeAllCasePoses();
-          _dp = caseDefaultPos[k]; _dt = caseDefaultTarget[k];
+          _dp = effectiveCasePos(k); _dt = effectiveCaseTarget(k);
         }
         if (!_poseOk(_dp, _dt)) {
           console.log('[CASE] applyCaseDefault 位姿无效 k=' + k + '（|pos-target|<=0.5 或非有限）→ 放弃归位，保持当前机位');
@@ -7669,17 +7713,67 @@
         if (!NATIVE) beginTween();
         setLyricSpritePose();
         resetTimer();
+        try { updateViewModeBtns(); } catch (eVMb) { }
       }
-      // beta56：applyCaseHome 已删除——自定义归位视角取消后，全场景统一走 applyCaseDefault（回到代码默认机位）
-      // v34：两半式开关（一）——恢复默认归位视角：清除该情况自定义记录并归位到代码默认视角
+      // beta44：恢复当前场景默认归位视角（同时清除该场景的「记忆角度」）
       function restoreDefaultView() {
         var k = getCaseKey();
-        applyCaseDefault(k); // 内部已：清该情况 customSet/歌词自定义、归位（nativeApplyCase 或 beginTween）、刷新歌词、重置计时
+        caseCustomSet[k] = false;
+        if (k[0] === 'P') lyricCustomAnglesP = null;
+        else lyricCustomAnglesNonP = null;
+        if (caseViewMem && caseViewMem[k]) { delete caseViewMem[k]; saveCaseViewMem(); }
+        applyCaseDefault(k);
         updateViewModeBtns();
         if (statusEl) statusEl.textContent = '已恢复「' + caseNameOf(k) + '」默认归位视角';
       }
-      // beta56：删除「选定当前视角为归位视角」——不再记录用户自定义归位位置，
-      //   用户把车模拖到什么角度就是什么角度（不再有 5 秒自动归位抢回视角），只有点「恢复默认归位视角」才回默认机位。
+      /* beta44：记忆当前场景 + 当前相机视角角度（相对 yaw/pitch/dist，兼容 WebGL 与 Filament 原生相机） */
+      function captureCurrentCaseView() {
+        var yawDeg = 0, pitchDeg = 0, dist = 0;
+        try {
+          if (NATIVE) {
+            dist = nativeDist;
+            pitchDeg = nativePitch * 180 / Math.PI;
+            yawDeg = (Math.PI - nativeYaw) * 180 / Math.PI;
+          } else {
+            var dx = camera.position.x - controls.target.x;
+            var dy = camera.position.y - controls.target.y;
+            var dz = camera.position.z - controls.target.z;
+            dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (dist > 1e-4) {
+              pitchDeg = Math.asin(Math.max(-1, Math.min(1, dy / dist))) * 180 / Math.PI;
+              yawDeg = Math.atan2(dx, dz) * 180 / Math.PI;
+            }
+          }
+        } catch (eCV) { return null; }
+        while (yawDeg <= -180) yawDeg += 360;
+        while (yawDeg > 180) yawDeg -= 360;
+        if (!(dist > 0.5) || !isFinite(yawDeg) || !isFinite(pitchDeg)) return null;
+        return { yaw: Math.round(yawDeg * 100) / 100, pitch: Math.round(pitchDeg * 100) / 100, dist: Math.round(dist * 1000) / 1000 };
+      }
+      function rememberCurrentView() {
+        var k = getCaseKey();
+        var v = captureCurrentCaseView();
+        if (!v) {
+          if (statusEl) statusEl.textContent = '记忆角度失败：当前相机视角无效';
+          return false;
+        }
+        caseViewMem[k] = v;
+        saveCaseViewMem();
+        /* 立即写入 caseCustomPos/Target 并标记，之后切回该场景沿用此角度 */
+        var tp = caseDefaultTarget[k];
+        if (tp && isFinite(tp.x) && isFinite(tp.y) && isFinite(tp.z)) {
+          var ry = v.yaw * Math.PI / 180, rp = v.pitch * Math.PI / 180;
+          var dir = new THREE.Vector3(Math.sin(ry) * Math.cos(rp), Math.sin(rp), Math.cos(ry) * Math.cos(rp));
+          caseCustomTarget[k].copy(tp);
+          caseCustomPos[k].copy(tp).addScaledVector(dir, v.dist);
+          caseCustomSet[k] = true;
+        }
+        updateViewModeBtns();
+        if (statusEl) statusEl.textContent = '已记忆「' + caseNameOf(k) + '」当前视角（yaw ' + v.yaw + '° / pitch ' + v.pitch + '° / 距离 ' + v.dist.toFixed(2) + '）';
+        console.log('[CASE] remember view k=' + k + ' ' + JSON.stringify(v));
+        return true;
+      }
+      // beta56：双击空白处保留「恢复当前场景默认视角」动作（记录的自定义视角由设置页「记忆角度」管理）
       // 档位变化处理：进入非 P 切到非 P 默认镜头，回 P 档恢复 P 档视角与歌词；并联动充电模式
       function onGearChanged(p) {
         isP = p;
@@ -7728,8 +7822,15 @@
       function lyricFollowDegNow() { return getScreenMode() === '13' ? 170 : LYRIC_FOLLOW_DEG; }
       function updateViewModeBtns() {
         var db = document.getElementById('drawerDefaultViewBtn');
-        // beta56：只剩「恢复默认归位视角」一个按钮，常亮表示当前就是默认归位视角语义
+        // 「恢复默认归位视角」是动作按钮，保持动作按钮样式
         if (db) db.classList.add('on');
+        var rb = document.getElementById('drawerRememberViewBtn');
+        if (rb) {
+          var hasMem = false;
+          try { hasMem = !!caseCustomSet[getCaseKey()]; } catch (eRB) { hasMem = false; }
+          rb.classList.toggle('on', hasMem);
+          rb.setAttribute('aria-pressed', hasMem ? 'true' : 'false');
+        }
       }
       (function initViewMode() {
         var db = document.getElementById('drawerDefaultViewBtn');
@@ -7739,7 +7840,15 @@
             restoreDefaultView();
           });
         }
-        // beta56：「选定当前视角为归位视角」按钮与其处理逻辑已整体移除（不再记录自定义归位位置）
+        var rb = document.getElementById('drawerRememberViewBtn');
+        if (rb) {
+          rb.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            rememberCurrentView();
+            resetTimer();
+          });
+        }
+        // beta44：已新增「记忆角度」按钮（与「恢复默认归位视角」并排）
         // v34：歌词跟随镜头视角开关（beta30 起默认开；只有用户显式关过（存 '0'）才是关，localStorage 持久化）
         try { lyricFollowCam = localStorage.getItem('p7showLyricFollow') !== '0'; } catch (e) { lyricFollowCam = true; }
         var lf = document.getElementById('drawerLyricFollowBtn');
@@ -7977,7 +8086,7 @@
         // v2.2.2 修复：位姿缺失时 copy(undefined) 会抛 TypeError，把 onLoad 后半段（灯光/交互绑定）全部中断，
         // 因此改为先校验再应用，缺失则回退 homePos（加载前的自适应机位）。
         var _loadKey = getCaseKey();
-        var _lp = caseDefaultPos[_loadKey], _lt = caseDefaultTarget[_loadKey];
+        var _lp = effectiveCasePos(_loadKey), _lt = effectiveCaseTarget(_loadKey);
         if (_lp && _lt && isFinite(_lp.x)) {
           camera.position.copy(_lp);
           controls.target.copy(_lt);
@@ -7987,6 +8096,7 @@
           controls.target.copy(homeTarget);
         }
         controls.update();
+        try { updateViewModeBtns(); } catch (eVMInit) { } // beta44：启动即同步「记忆角度」按钮高亮状态
         updateDoorLinkView(); // v48：模型就绪后若门已开（ADB 同步或手动），立即应用车门联动视角
 
         statusEl.textContent = 'P7 SHOW · 2020 XPeng P7 已加载 · 拖动旋转 / 双指缩放';
@@ -8385,7 +8495,7 @@
           // beta13：废除车顶俯视（up(-1,0,0)+包围盒正上方 h=max(sz)*1.6+1.5）。改为车辆正后方 + 俯仰角 45°、up 保持 (0,1,0)；
           // 镜头到车模距离 = 当前屏幕状态（3分屏/7分屏/全屏）默认归位视角距离（P13/P7/PFull 或 N13/N7/NFull 各自独立）
           var k = getCaseKey();
-          var pp = caseDefaultPos[k], tp = caseDefaultTarget[k];
+          var pp = effectiveCasePos(k), tp = effectiveCaseTarget(k);
           var dist = 7.2; // 兜底：默认归位视角不可用时回退现状机位距离
           if (pp && tp && isFinite(pp.x) && isFinite(pp.y) && isFinite(pp.z) && isFinite(tp.x) && isFinite(tp.y) && isFinite(tp.z)) {
             var ddx = pp.x - tp.x, ddy = pp.y - tp.y, ddz = pp.z - tp.z;
@@ -8743,6 +8853,7 @@
         resetTimer();
         if (drawerFullyOpen() && currentDrawerPageName() === page) { setDrawerOpen(false); return; } // 同页面再点 → 关闭
         if (page === 'vehicle') showVehiclePage(); else showSettingsPage();                        // 切页（互斥，原页面被隐藏）
+        try { updateViewModeBtns(); } catch (eVMOpen) { }                                          // beta44：打开设置页时刷新「记忆角度」状态
         if (window.__SR && window.__SR.refreshDeployHint) window.__SR.refreshDeployHint();          // v2.2.6-beta7：进抽屉即刷新仪表部署状态
         if (!drawerFullyOpen()) setDrawerOpen(true);                                               // 未完全展开则展开
       }
@@ -10226,12 +10337,17 @@
       // 注意：顶层 `speed` 是限速（SP 行），不是车速，这里一律不取。
       // 去抖：合法区间 [0,300]；单帧跳变 |v-last| > 40 只丢帧（连续 3 帧同向才接受）；EMA α = 0.35。
       var srSpdEma = null, srSpdLast = null, srSpdJumpCnt = 0;
+      /* beta44：SR 预览 mock 数据源检测（预览态模拟 D 档车速/LCC/轮转） */
+      function srMockPreviewActive() {
+        try { var s = window.__SR; return !!(s && typeof s.getSource === 'function' && s.getSource() === 'mock'); } catch (e) { return false; }
+      }
       function srSpeedKmh() {
         var v = window.__P7_SR_SPEED, ts = Number(window.__P7_SR_SPEED_TS || 0);
         if (v === null || v === undefined || isNaN(Number(v))) return null;
         v = Number(v);
         if (v < 0 || v > 300) return null;                  // 区间外视为异常值
         if (!ts || Date.now() - ts > 2000) return null;     // 2 s 无新帧视为断流，显示占位符而不是旧值
+        if (srMockPreviewActive()) return v;                // mock 预览：直接显示波动车速（不做跳变滞后）
         if (srSpdLast !== null && Math.abs(v - srSpdLast) > 40) {
           srSpdJumpCnt++;
           if (srSpdJumpCnt < 3) return srSpdEma;            // 单帧跳变只丢帧，保持上一帧平滑值
@@ -10247,11 +10363,16 @@
         var wrap = gearSpeedWrapEl || document.getElementById('gearSpeedWrap');
         function markSpeedLive(on) { if (wrap) { if (on) wrap.classList.remove('no-speed'); else wrap.classList.add('no-speed'); } }
         var s = window.__adbSnapshot;
-        var g = (s && s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
-        if (g === null || isNaN(g)) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
-        var lab = GEAR_LABELS[g];
-        if (lab === undefined) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
-        if (lab !== 'D') { gearSpeedValEl.textContent = lab; markSpeedLive(false); return; }   // P / N / R 只显示档位字母
+        var lab = null, mockPrev = srMockPreviewActive();
+        if (mockPrev) {
+          lab = 'D';   // beta44：SR 预览 mock 模拟 D 档行驶（显示 30-120 波动车速 + LCC 徽标 + 轮胎旋转）
+        } else {
+          var g = (s && s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
+          if (g === null || isNaN(g)) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
+          lab = GEAR_LABELS[g];
+          if (lab === undefined) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
+          if (lab !== 'D') { gearSpeedValEl.textContent = lab; markSpeedLive(false); return; }   // P / N / R 只显示档位字母
+        }
         var kmh = srSpeedKmh();
         if (kmh === null) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; } // 无车速数据：占位符，不显示 0
         gearSpeedValEl.innerHTML = Math.round(kmh) + '<span class="gsUnit">km/h</span>';
@@ -13557,8 +13678,9 @@
                 ctx.shadowBlur = Math.max(2, fontActive * 0.18);
                 ctx.shadowOffsetY = 0;
               } else if (skyIsTwilight) {
-                ctx.shadowColor = 'rgba(52,56,64,0.92)';
-                ctx.shadowBlur = Math.max(3, fontActive * 0.6);
+                // beta44：twilight 3D 歌词统一纯黑高对比阴影（字体色/透明度不变）
+                ctx.shadowColor = 'rgba(0,0,0,0.98)';
+                ctx.shadowBlur = Math.max(3, fontActive * 0.42);
                 ctx.shadowOffsetY = fontActive * 0.06;
               } else {
                 ctx.shadowColor = 'rgba(0,0,0,0.65)';
@@ -13578,9 +13700,10 @@
                 ctx.shadowBlur = Math.max(2, fontNormal * 0.18);
                 ctx.shadowOffsetY = 0;
               } else if (skyIsTwilight) {
-                ctx.shadowColor = 'rgba(52,56,64,0.85)';
-                ctx.shadowBlur = Math.max(2, fontNormal * 0.55);
-                ctx.shadowOffsetY = fontNormal * 0.05;
+                // beta44：twilight 3D 歌词前后句同样加纯黑高对比阴影（颜色/透明度保持原样）
+                ctx.shadowColor = 'rgba(0,0,0,0.98)';
+                ctx.shadowBlur = Math.max(2, fontNormal * 0.42);
+                ctx.shadowOffsetY = fontNormal * 0.06;
               } else {
                 ctx.shadowColor = 'rgba(0,0,0,0.6)';
                 ctx.shadowBlur = fontNormal * 0.5;
@@ -14252,6 +14375,8 @@
           v = Number(v);
           if (v < 0 || v > 300) return null;                // 区间外视为异常值
           if (!ts || Date.now() - ts > 2000) return null;   // 2 s 无新帧视为断流
+          // beta44：SR 预览 mock 态绕过 P 档/静止互锁，让轮胎随模拟车速旋转
+          try { if (window.__SR && typeof window.__SR.getSource === 'function' && window.__SR.getSource() === 'mock') return v; } catch (eMockW) {}
           var s = window.__adbSnapshot;
           if (s) {
             var g = (s.gear === null || s.gear === undefined) ? null : Number(s.gear);
@@ -14516,10 +14641,10 @@
           hP = chargeHomePos;
           hT = chargeHomeTarget;
         } else {
-          // beta56：自定义归位视角取消——归位目标恒为该情况（档位×分屏）的代码默认机位；
+          // beta44：归位目标优先用该场景记忆视角（caseCustom*），无记忆用代码默认机位；
           //   且 isTweening=false 时不写相机，用户拖到什么角度就保持什么角度（不再有 5 秒自动归位）
-          hP = caseDefaultPos[curKey];
-          hT = caseDefaultTarget[curKey];
+          hP = effectiveCasePos(curKey);
+          hT = effectiveCaseTarget(curKey);
         }
         if (isTweening) {
           // v33：目标防御——hP/hT 必须为有效向量，否则立即结束缓动，杜绝 NaN/undefined 锁死 controls
@@ -17397,7 +17522,7 @@
           frame = f;
           // v2.2.25-beta40：记录 SR 车速供档位模块显示。
           // 车速一律取 ego.speed_kmh（文本帧 S 行）；顶层 speed 来自 SP 行，是「限速」不是车速。
-          if (f.src === 'meter' || f.src === 'external') {
+          if (f.src === 'meter' || f.src === 'external' || source === 'mock') {
             var _skRaw = (f.ego && f.ego.speed_kmh !== undefined) ? Number(f.ego.speed_kmh) : NaN;
             if (isFinite(_skRaw) && _skRaw >= 0 && _skRaw <= 300) {
               window.__P7_SR_SPEED = _skRaw;
@@ -17477,7 +17602,8 @@
             schema: SR_SCHEMA,
             ts_recv_ms: nowMs,
             valid: true,
-            ego: { speed_kmh: Math.round(58 + Math.sin(s * 0.3) * 6), yaw_deg: yaw },
+            // beta44：mock 车速 30-120 km/h 平滑波动（周期约 18s，便于预览车速显示/轮胎旋转）
+            ego: { speed_kmh: Math.round(75 + 45 * Math.sin(s * 0.35)), yaw_deg: yaw },
             lane: {
               lines: [
                 { id: 'll', status: 1, coeff: coeffOf(5.25), points: null, draw_range: 60, start: -5, start_raw: -5, start_valid: false },
