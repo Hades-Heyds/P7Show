@@ -80,6 +80,18 @@
     line-height: 1;
   }
   #gearSpeedVal { font-size: 3.9vw; font-weight: 600; letter-spacing: 0.02em; line-height: 1; }
+  /* v2.3.0beta43：档位时速行（速度 + 辅助驾驶状态圆环徽标 ACC/LCC/NGP） */
+  #gearSpeedRow { display: flex; align-items: center; justify-content: center; gap: 0; line-height: 1; white-space: nowrap; }
+  #gearSpeedWrap.no-speed #adasBadge { display: none !important; }
+  #adasBadge {
+    display: inline-flex; align-items: center; justify-content: center;
+    flex: none; box-sizing: border-box; border-radius: 50%;
+    width: 36px; height: 36px; font-size: 16px; font-weight: 600; line-height: 1;
+    letter-spacing: 0.02em; color: #ffffff; text-shadow: none;
+    border: 2px solid var(--adas-ring, rgba(255,255,255,0.55));
+  }
+  body.sky-daylight #adasBadge { color: #1a1a1a; --adas-ring: rgba(16,19,25,0.52); }
+  body.sky-twilight #adasBadge { color: #ffffff; --adas-ring: rgba(255,255,255,0.62); }
   /* beta49：续航区由「只有一条电量条」改为「电量百分比 + 剩余里程」数值行（照附件截图），细电量条下移到数值行下方。
      行内从左到右：电池图标 / 72% / · / 301 km / · / 剩余 293 km。
      最后一段（分隔点 + 「剩余」 + 到达剩余里程）只在「导航开启 且 到达剩余里程可用」时显示，
@@ -103,6 +115,14 @@
   #rangeKmVal { font-size: 2.1vw; font-weight: 500; line-height: 1; letter-spacing: 0.01em; }
   #rangeKmUnit { font-size: 1.35vw; font-weight: 400; line-height: 1; opacity: 0.85; margin-left: 0.12em; }
   .rangeSep { font-size: 1.7vw; line-height: 1; opacity: 0.4; }
+  /* v2.3.0beta43：全屏模式左上电量百分比/续航字号与七分屏一致（按最近七分屏视口宽/全屏视口宽折算 vw，默认 0.6314） */
+  body.split-full #rangeInfoRow { gap: calc(0.7vw * var(--p7-rf-scale, 0.6314)); }
+  body.split-full #rangeInfoBatt { width: calc(1.7vw * var(--p7-rf-scale, 0.6314)); height: calc(0.92vw * var(--p7-rf-scale, 0.6314)); border-radius: calc(0.2vw * var(--p7-rf-scale, 0.6314)); }
+  body.split-full #rangeInfoBatt::after { right: calc(-0.28vw * var(--p7-rf-scale, 0.6314)); width: calc(0.2vw * var(--p7-rf-scale, 0.6314)); height: calc(0.4vw * var(--p7-rf-scale, 0.6314)); border-radius: 0 calc(0.12vw * var(--p7-rf-scale, 0.6314)) calc(0.12vw * var(--p7-rf-scale, 0.6314)) 0; }
+  body.split-full #rangeBattPct,
+  body.split-full #rangeKmVal { font-size: calc(2.1vw * var(--p7-rf-scale, 0.6314)); }
+  body.split-full #rangeKmUnit { font-size: calc(1.35vw * var(--p7-rf-scale, 0.6314)); }
+  body.split-full #rangeInfoRow .rangeSep { font-size: calc(1.7vw * var(--p7-rf-scale, 0.6314)); }
      .warn（无法到达）保留红色告警、.na（无数据）继承歌词色降透明度，两者都不吃自定义颜色以外的取值 */
   /* 导航未开启 / 到达剩余里程不可用时，整段（分隔点 + 「剩余」 + 数值）直接 display:none，DOM 中不留占位宽度 */
   #rangeBar {
@@ -2977,7 +2997,7 @@
       </div>
     </div>
     <!-- v2.2.4：档位模块——只显示档位字母（车速已取消，raw 车速信号恒为状态量不可用） -->
-    <div id="gearSpeedWrap"><span id="gearSpeedVal">P</span></div>
+    <div id="gearSpeedWrap"><div id="gearSpeedRow"><span id="gearSpeedVal">P</span><span id="adasBadge" style="display:none"><span id="adasBadgeTxt">LCC</span></span></div></div>
   </div>
 
   <!-- beta42：屏幕右上角竖列快捷入口（上：设置 / 下：车辆状态），磨砂玻璃背板，按钮为正方形 7vh×7vh；
@@ -9852,10 +9872,10 @@
         var ROT_KEY = 'p7_scene_rot';     // 设置页开关持久化
         var ROT_SIGN = 1;                 // 场景旋转符号：实车若左右反向，把这里改成 -1 即可
         var PAD_FADE_MS = 220;            // 地贴淡入淡出，与 LCC 染色过渡同节奏
-        var st = { on: false, lcc: false, xp: null, acc: null, avail: false, err: '' };
+        var st = { on: false, lcc: false, ngp: false, xp: null, acc: null, avail: false, err: '' };
         var padMesh = null, padMat = null, padK = 0, padT = 0, padLastT = 0;
-        var ringMesh = null, ringMat = null, ringK = 0, ringT = 0;   // beta36 r14：ACC/LCC 圆形地面光圈
-        var spdLast = null, iconHideAt = 0, elIcon = null, elDot = null, paintedKey = '';
+        var ringMesh = null, ringMat = null, ringK = 0, ringT = 0;   // beta36 r14：ACC/LCC/NGP 圆形地面光圈
+        var elBadge = null, elBadgeTxt = null;                       // beta43：车速右侧辅助驾驶状态圆环徽标
         var rotOn = (localStorage.getItem(ROT_KEY) !== '0');   // beta7：无记录时默认开启（天空默认随 GPS 朝向转），用户点开关存 '0' 才关
 
         // ---------- 设置页开关（挂进现有抽屉 #drawerScroll，沿用 skyBtn 风格） ----------
@@ -9934,27 +9954,31 @@
         // beta36 r12：mock 预览数据源下给出 LCC 激活态（XPILOT_ST=4 / ACC_ST=3），驱动 HUD 与车头地面光毯
         if (srMockSource()) {
           // mock 预览：LCC 激活（XPILOT_ST=4）+ ACC_ST=3 → 光毯与圆形光圈同时生效
-          st.xp = 4; st.acc = 3; st.lcc = true; st.avail = true; st.on = true; st.err = '';
+          st.xp = 4; st.acc = 3; st.lcc = true; st.ngp = false; st.avail = true; st.on = true; st.err = '';
           paintHud();
           return;
         }
         var b = window.AndroidLccBridge;
-        if (!b || typeof b.getAdas !== 'function') { st.avail = false; st.on = false; st.lcc = false; st.err = '智驾桥未就绪'; paintHud(); return; }
+        if (!b || typeof b.getAdas !== 'function') { st.avail = false; st.on = false; st.lcc = false; st.ngp = false; st.err = '智驾桥未就绪'; paintHud(); return; }
         var raw = null;
         try { raw = b.getAdas(); } catch (e) { raw = null; }
         var o = null;
         try { o = raw ? JSON.parse(raw) : null; } catch (e) { o = null; }
-        if (!o) { st.avail = false; st.on = false; st.lcc = false; st.err = '智驾数据异常'; paintHud(); return; }
+        if (!o) { st.avail = false; st.on = false; st.lcc = false; st.ngp = false; st.err = '智驾数据异常'; paintHud(); return; }
         var xp = (o.xp === null || typeof o.xp === 'undefined') ? null : Number(o.xp);
         var acc = (o.acc === null || typeof o.acc === 'undefined') ? null : Number(o.acc);
         st.xp = xp;
         st.acc = acc;
         var hasXp = (xp !== null && isFinite(xp));
         var hasAcc = (acc !== null && isFinite(acc));
-        // beta36 r14：LCC/NGP（XPILOT_ST>=3）→ 光毯+光圈；ACC（ACC_ST===3 且未到 LCC）→ 仅光圈；两者都无则全关
+        // beta43：3<=xp<=4 → LCC，xp>=5 → NGP；LCC 与 NGP 同为「LCC 级」，光圈 + 光毯特效完全一致。
+        // ACC（ACC_ST===3 且未到 LCC）→ 仅光圈；两者都无则全关。
+        var NGP_MIN = 5;
         var lccOn = hasXp && xp >= ADAS_MIN;
+        var ngpOn = hasXp && xp >= NGP_MIN;
         var accOn = hasAcc && acc === 3;
         st.lcc = lccOn;
+        st.ngp = ngpOn;
         st.avail = hasXp || hasAcc;
         st.on = lccOn || accOn;
         st.err = o.err ? String(o.err) : ((hasXp || hasAcc) ? '' : 'dumpsys 无 SCU_XPILOT_ST/ACC_ST 行');
@@ -9962,52 +9986,34 @@
     }
         function adasLabel() {
           if (!st.on) return '';
-          if (st.lcc) return (st.xp >= 5) ? 'NGP' : 'LCC';
+          if (st.ngp || (st.lcc && st.xp >= 5)) return 'NGP';
+          if (st.lcc) return 'LCC';
           return 'ACC';
         }
 
-        // ---------- 界面小图标：激活 + 车速变化时给出方向指示 ----------
-        function ensureHud() {
-          if (elIcon) return;
-          elIcon = document.createElement('div');
-          elIcon.id = 'adasDirIcon';
-          elIcon.style.cssText = 'position:fixed;left:50%;top:12%;transform:translateX(-50%);z-index:60;'
-            + 'display:none;pointer-events:none;font:600 20px/1 system-ui,sans-serif;'
-            + 'color:#eaf4ff;text-shadow:0 0 8px rgba(47,123,255,0.9);letter-spacing:0.06em;'
-            + 'transition:opacity 160ms linear;opacity:0;';
-          document.body.appendChild(elIcon);
-          elDot = document.createElement('div');
-          elDot.id = 'adasDot';
-          elDot.style.cssText = 'position:fixed;left:50%;top:12%;transform:translate(-50%,26px);z-index:60;'
-            + 'display:none;pointer-events:none;font:600 12px/1 system-ui,sans-serif;color:#7ec8a9;opacity:0.85;';
-          document.body.appendChild(elDot);
+        // ---------- beta43：车速右侧辅助驾驶徽标（ACC/LCC/NGP） ----------
+        // 旧版屏幕中间的常驻小字（adasDot）与加减速闪现的「▲ LCC」（adasDirIcon）已按要求整体移除；
+        // 现在只在 D 档速度数值右侧显示圆环徽标，且仅在对应辅助驾驶激活时显示（未激活隐藏）。
+        function ensureBadge() {
+          if (elBadge) return;
+          elBadge = document.getElementById('adasBadge');
+          elBadgeTxt = document.getElementById('adasBadgeTxt');
         }
         function paintHud() {
-          ensureHud();
+          ensureBadge();
+          if (!elBadge) return;
           var lab = adasLabel();
-          if (!lab) { elIcon.style.display = 'none'; elIcon.style.opacity = '0'; elDot.style.display = 'none'; return; }
-          elDot.style.display = 'block';
-          elDot.textContent = (st.lcc && st.acc === 3) ? (lab + ' · ACC') : lab;
-          var show = Date.now() < iconHideAt;
-          if (show) {
-            elIcon.style.display = 'block';
-            elIcon.innerHTML = '▲ ' + lab;
-            elIcon.style.opacity = '1';
-          } else {
-            elIcon.style.opacity = '0';
-            elIcon.style.display = 'none';
+          if (!lab) {
+            elBadge.style.display = 'none';
+            elBadge.setAttribute('aria-hidden', 'true');
+            elBadge.removeAttribute('data-mode');
+            return;
           }
-        }
-        function trackSpeed() {
-          if (!st.on) return;
-          var v = null;
-          try { v = (typeof srSpeedKmh === 'function') ? srSpeedKmh() : null; } catch (e) { v = null; }
-          if (v === null || !isFinite(v)) return;
-          if (spdLast !== null && Math.abs(v - spdLast) >= 1.5) {
-            iconHideAt = Date.now() + 1600;       // 车速变化 → 图标亮 1.6 s
-            paintHud();
-          }
-          spdLast = v;
+          if (elBadgeTxt) elBadgeTxt.textContent = lab;
+          elBadge.setAttribute('data-mode', lab);
+          elBadge.setAttribute('aria-label', lab + ' 已开启');
+          elBadge.setAttribute('aria-hidden', 'false');
+          elBadge.style.display = 'inline-flex';
         }
 
         // ---------- 车头前方蓝色渐变地贴（宽度=车模宽；长度：向前 20 个车身长 + 向后到车尾） ----------
@@ -10140,8 +10146,8 @@
           var now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
           var dt = padLastT ? Math.min(80, now - padLastT) : 16;
           padLastT = now;
-          padT = st.lcc ? 1 : 0;      // 光毯仅 LCC/NGP 生效
-          ringT = st.on ? 1 : 0;      // 圆形光圈 ACC/LCC/NGP 均生效
+          padT = (st.lcc || st.ngp) ? 1 : 0;      // 光毯：LCC 与 NGP 同样生效
+          ringT = st.on ? 1 : 0;                  // 圆形光圈 ACC/LCC/NGP 均生效
           // beta36 r12：光毯跟随道路曲率弯曲（曲率系数平滑过渡，避免帧抖动/换道瞬跳）
           var qT = readRoadCurvQ();
           if (qT > 0.02) qT = 0.02; else if (qT < -0.02) qT = -0.02;
@@ -10203,12 +10209,11 @@
 
         function boot() {
           ensureRotBtn();
-          ensureHud();
+          ensureBadge();
           pollAdas();
           pollHeading();
           setInterval(pollAdas, POLL_MS);
           setInterval(pollHeading, 500);    // 原生传感器约 50 ms 刷新，前端 500 ms 读缓存
-          setInterval(trackSpeed, 300);
           requestAnimationFrame(frame);
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
@@ -10239,15 +10244,18 @@
       }
       function paintGearSpeed() {
         if (!gearSpeedValEl) return;
+        var wrap = gearSpeedWrapEl || document.getElementById('gearSpeedWrap');
+        function markSpeedLive(on) { if (wrap) { if (on) wrap.classList.remove('no-speed'); else wrap.classList.add('no-speed'); } }
         var s = window.__adbSnapshot;
         var g = (s && s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
-        if (g === null || isNaN(g)) { gearSpeedValEl.textContent = '--'; return; }
+        if (g === null || isNaN(g)) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
         var lab = GEAR_LABELS[g];
-        if (lab === undefined) { gearSpeedValEl.textContent = '--'; return; }
-        if (lab !== 'D') { gearSpeedValEl.textContent = lab; return; }   // P / N / R 只显示档位字母
+        if (lab === undefined) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
+        if (lab !== 'D') { gearSpeedValEl.textContent = lab; markSpeedLive(false); return; }   // P / N / R 只显示档位字母
         var kmh = srSpeedKmh();
-        if (kmh === null) { gearSpeedValEl.textContent = '--'; return; } // 无车速数据：占位符，不显示 0
+        if (kmh === null) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; } // 无车速数据：占位符，不显示 0
         gearSpeedValEl.innerHTML = Math.round(kmh) + '<span class="gsUnit">km/h</span>';
+        markSpeedLive(true);   // 仅 D 档有速度数值时允许显示右侧辅助驾驶徽标
       }
       setInterval(paintGearSpeed, 400);   // 车速帧率远高于 ADB 快照，单独 400ms 刷新本模块
       updateGearSpeedModule(); // 启动时以空快照占位
@@ -14606,6 +14614,21 @@
         var cssW = physW > 0 ? physW / dpr : iw;
         var stdW = cssW * 0.7; // 七分屏标准视口宽（CSS px），顶栏等元素继续沿用此基准
         var mode = getScreenMode();
+        /* v2.3.0beta43：全屏左上电量百分比/续航字号对齐七分屏——记住最近一次七分屏视口宽，
+         * 全屏按 七分屏宽/全屏宽 折算 vw（CSS --p7-rf-scale）；未经过七分屏时用默认 0.6314 兜底。 */
+        if (mode === '7' && iw > 0) {
+          try { window.__p7SevenRefW = iw; } catch (eSW) { }
+        }
+        try {
+          if (mode === 'full') {
+            var rfRef = Number(window.__p7SevenRefW || 0) || Math.round(iw * 0.6314);
+            var rfScale = iw > 0 ? (rfRef / iw) : 0.6314;
+            if (!(rfScale > 0.2 && rfScale < 1.0)) rfScale = 0.6314;
+            document.documentElement.style.setProperty('--p7-rf-scale', rfScale.toFixed(4));
+          } else {
+            document.documentElement.style.removeProperty('--p7-rf-scale');
+          }
+        } catch (eRF) { }
         // beta23：抽屉专用基准 uiW——让抽屉(宽=33%视口)内元素恒为 33u，三模式布局比例完全一致。
         //   全屏  : uiW = 当前窗口宽(iw) → 抽屉 33u，元素随视口等比放大（修复旧值下全屏抽屉≈47u、按钮偏小）
         //   七分屏: uiW = stdW(0.7×屏宽) → 与旧值完全相同，无回退
@@ -14744,7 +14767,21 @@
             gearWrapDom.style.gap = (0.12 * tScale / 100 * nameFsW) + 'px';
           }
           var gearValDom = document.getElementById('gearSpeedVal');
-          if (gearValDom) gearValDom.style.fontSize = (Math.round(nameFs * 1.61 * 100) / 100) + 'px';
+          if (gearValDom) {
+            var gearPx = Math.round(nameFs * 1.61 * 100) / 100;
+            gearValDom.style.fontSize = gearPx + 'px';
+            /* v2.3.0beta43：车速右侧辅助驾驶圆环徽标随车速字号同比缩放 */
+            var gearRowDom = document.getElementById('gearSpeedRow');
+            if (gearRowDom) gearRowDom.style.gap = (Math.round(gearPx * 0.24 * 100) / 100) + 'px';
+            var adasBadgeDom = document.getElementById('adasBadge');
+            if (adasBadgeDom && gearPx > 0) {
+              var badgeD = Math.round(gearPx * 0.62 * 100) / 100;
+              adasBadgeDom.style.width = badgeD + 'px';
+              adasBadgeDom.style.height = badgeD + 'px';
+              adasBadgeDom.style.fontSize = (Math.round(gearPx * 0.29 * 100) / 100) + 'px';
+              adasBadgeDom.style.borderWidth = Math.max(1.4, Math.round(gearPx * 0.032 * 100) / 100) + 'px';
+            }
+          }
         }
         var clockDate = document.getElementById('clockDate');
         if (clockDate) { clockDate.style.gap = (0.3 * tScale / 100 * topW) + 'px'; clockDate.style.marginTop = (0.6 * tScale / 100 * topW) + 'px'; } // v39：三分屏按 iw 收紧日期与时间间距
