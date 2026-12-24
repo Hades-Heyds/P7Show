@@ -86,11 +86,11 @@
   #adasBadge {
     display: inline-flex; align-items: center; justify-content: center;
     flex: none; box-sizing: border-box; border-radius: 50%;
-    width: 36px; height: 36px; font-size: 16px; font-weight: 600; line-height: 1;
-    letter-spacing: 0.02em; color: #ffffff; text-shadow: none;
+    width: 44px; height: 44px; font-size: 18px; font-weight: 600; line-height: 1;
+    letter-spacing: 0.01em; color: #ffffff; text-shadow: none;
     border: 2px solid var(--adas-ring, rgba(255,255,255,0.55));
   }
-  body.sky-daylight #adasBadge { color: #1a1a1a; --adas-ring: rgba(16,19,25,0.52); }
+  body.sky-daylight #adasBadge { color: #1a1a1a; --adas-ring: rgba(16,19,25,0.58); }
   body.sky-twilight #adasBadge { color: #ffffff; --adas-ring: rgba(255,255,255,0.62); }
   /* beta49：续航区由「只有一条电量条」改为「电量百分比 + 剩余里程」数值行（照附件截图），细电量条下移到数值行下方。
      行内从左到右：电池图标 / 72% / · / 301 km / · / 剩余 293 km。
@@ -3227,8 +3227,8 @@
       <div id="drawerTopCard" role="button" tabindex="0" title="查看开源说明">
         <div id="drawerTopRow">
           <div id="openSourceInfo">
-            <div id="openSourceLine">本软件免费开源 · 禁止倒卖</div>
-            <span id="openSourceLink">github.com/Hades-Heyds/PShow</span>
+            <div id="openSourceLine">开源声明·必读事项</div>
+            <span id="openSourceLink">github.com/Hades-Heyds/P7Show</span>
           </div>
           <span id="openSourceArrow" aria-hidden="true">›</span>
         </div>
@@ -3662,7 +3662,7 @@
         <div class="aboutCard">
           <div class="aboutRow"><span class="aboutKey">应用名称</span><span class="aboutVal">P7 SHOW（车机 3D 桌面）</span></div>
           <div class="aboutRow"><span class="aboutKey">作者</span><span class="aboutVal">Hades-Heyds</span></div>
-          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/PShow">github.com/Hades-Heyds/PShow</a></span></div>
+          <div class="aboutRow"><span class="aboutKey">开源仓库</span><span class="aboutVal"><a id="aboutRepoLink" href="https://github.com/Hades-Heyds/P7Show">github.com/Hades-Heyds/P7Show</a></span></div>
         </div>
         <div class="aboutCard">
           <div class="drawerGroupTitle">声明内容</div>
@@ -13042,9 +13042,9 @@
                   var textActiveTopL = scrCy - hhL + atfL * 2 * hhL;
                   var textRightL = scrCx + fL * hwL;
                   var tgtL = lyricTargetLayout();
-                  /* beta39 r2：七分屏正在播放行上边缘对齐折叠按钮下边缘，文字右缘对齐按钮左缘；
-                   * 全屏保持原 top/rightFull；三分屏由 fitLyric3Split 处理。 */
-                  var upPx = (modeNowL === '7') ? (textActiveTopL - tgtL.top7) : (textTopL - tgtL.top);
+                  /* beta43 r2：七分屏/全屏歌词模块顶部（首行文字上缘）对齐展开/收起按钮垂直中线（top7/top）；
+                   * 七分屏文字右缘对齐按钮左缘（right7）；全屏右缘 rightFull；三分屏由 fitLyric3Split 处理。 */
+                  var upPx = (modeNowL === '7') ? (textTopL - tgtL.top7) : (textTopL - tgtL.top);
                   var rightPx = (modeNowL === 'full') ? (tgtL.rightFull - textRightL) : (tgtL.right7 - textRightL);
                   var kpxL = 2 * depth * Math.tan(fov / 2) / (zc * Math.max(ihL, 1));
                   if (isFinite(kpxL) && kpxL > 0) {
@@ -13237,11 +13237,11 @@
           console.log('[LYRIC] fit3 split bounds=[' + Math.round(b.left) + ',' + Math.round(b.right) + '] f=' + fNow.toFixed(3) + ' scale=' + lyricSprite3D.scale.x.toFixed(2) + 'x' + lyricSprite3D.scale.y.toFixed(2) + ' rect=[' + (nr ? (Math.round(nr.cx - nr.halfW) + ',' + Math.round(nr.cx + nr.halfW) + ' x ' + Math.round(nr.cy - nr.halfH) + ',' + Math.round(nr.cy + nr.halfH)) : '?') + ']' + (nr ? (' text=[' + Math.round(nr.cx - fNow * nr.halfW) + ',' + Math.round(nr.cx + fNow * nr.halfW) + ']') : ''));
         }
       }
-      // beta39 r2：歌词屏幕目标边界——
+      // beta39 r2 / beta43 r2：歌词屏幕目标边界——
       //   折叠/展开按钮（#entryToggleBtn，缺失回退 #quickEntryRow）为基准：
-      //   七分屏：正在播放行上边缘 = 按钮下边缘（top7），文字右缘 = 按钮左缘（right7）；
-      //   三分屏：正在播放行上边缘 = 按钮下边缘（top13），右缘仍对齐屏幕右缘；
-      //   全屏：保持 top / rightFull（屏幕右缘留 6.25% 屏宽）。
+      //   七分屏/全屏：歌词模块顶部（首行文字上缘）= 按钮垂直中线（top7/top），整体较旧版下移；
+      //   七分屏文字右缘 = 按钮左缘（right7）；全屏右缘 = rightFull（屏幕右缘留 6.25% 屏宽）；
+      //   三分屏：正在播放行上边缘 = 时速模块下边缘（top13），右缘仍对齐屏幕右缘。
       var lyricBtnCache = null, lyricBtnAt = 0;
       function lyricBtnMetrics() {
         var now = (window.performance && performance.now) ? performance.now() : Date.now();
@@ -13274,7 +13274,7 @@
         if (!(sb > 0)) sb = ih * 0.088;
         var topBase = Math.round(sb + Math.max(8, ih * 0.012));
         var btn = lyricBtnMetrics();
-        var topBtn = btn.ok ? btn.bottom : topBase;
+        var topBtn = btn.ok ? Math.round((btn.top + btn.bottom) / 2) : topBase;
         var rightBtn = btn.ok ? btn.left : Math.round(iw - Math.max(24, iw * 0.02));
         /* beta40 r2：三分屏歌词模块上边缘对齐时速模块下边缘（gearSpeedWrap，缺失回退 rangeModule） */
         var speedBottom = 0;
@@ -13285,7 +13285,7 @@
         } catch (eSp) { speedBottom = 0; }
         if (!(speedBottom > 0)) speedBottom = topBase;
         return {
-          top: topBase,
+          top: topBtn,
           top7: topBtn,
           right7: rightBtn,
           top13: speedBottom,
@@ -13966,7 +13966,7 @@
           // beta36 r9：三分屏右侧直接对齐屏幕右缘（快捷按钮可收起隐藏，不再让位），左缘仍不越过导航卡片右缘
           rightEdge = iw - Math.max(2, Math.round(iw * 0.004));
         }
-        // beta37 r20：固定歌词同口径——七分屏/全屏顶边对齐状态栏下方安全线；全屏右缘对齐 target.rightFull，七分屏右缘对齐 target.right7
+        // beta43 r2：固定歌词同口径——七分屏/全屏顶边对齐展开收起按钮垂直中线（tgtF.top7/top）；全屏右缘 target.rightFull，七分屏右缘 target.right7
         var tgtF = lyricTargetLayout();
         if (modeNow === 'full') rightEdge = tgtF.rightFull;
         else if (modeNow === '7') rightEdge = tgtF.right7;
@@ -14775,11 +14775,12 @@
             if (gearRowDom) gearRowDom.style.gap = (Math.round(gearPx * 0.24 * 100) / 100) + 'px';
             var adasBadgeDom = document.getElementById('adasBadge');
             if (adasBadgeDom && gearPx > 0) {
-              var badgeD = Math.round(gearPx * 0.62 * 100) / 100;
+              /* beta43 r2：圆环略微放大、内部文字略收小，避免圆环边缘与 LCC/ACC/NGP 文本贴在一起 */
+              var badgeD = Math.round(gearPx * 0.74 * 100) / 100;
               adasBadgeDom.style.width = badgeD + 'px';
               adasBadgeDom.style.height = badgeD + 'px';
-              adasBadgeDom.style.fontSize = (Math.round(gearPx * 0.29 * 100) / 100) + 'px';
-              adasBadgeDom.style.borderWidth = Math.max(1.4, Math.round(gearPx * 0.032 * 100) / 100) + 'px';
+              adasBadgeDom.style.fontSize = (Math.round(gearPx * 0.265 * 100) / 100) + 'px';
+              adasBadgeDom.style.borderWidth = Math.max(1.4, Math.round(gearPx * 0.030 * 100) / 100) + 'px';
             }
           }
         }
