@@ -8,8 +8,6 @@ import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 
@@ -48,41 +46,38 @@ public final class SrShellRelay {
 
     /**
      * 车机侧 relay 脚本（由 App 经 ADB shell 写入 /data/local/tmp）。
-     * 启动时先杀旧实例/旧监听（防止目标端口变化或 App 重连后 7003 被旧进程占用）；
-     * 帧流是单向的（仪表 → 车机），用管道接给 App 的 127.0.0.1 接收端口即可。
+     *
+     * <p>beta42 r2：改用 toybox {@code nc -L}（server mode：常驻监听 + 每个入站连接 fork 一个
+     * {@code toybox nc -q 1 127.0.0.1 <target>} 子进程处理），不再用单连接管道循环：
+     * <ul>
+     *   <li>监听 socket 常驻，不会因一次连接断开/健康探测而进入 1.3s 空档；</li>
+     *   <li>启动只需按 pidfile 杀掉旧 server 及其子进程（O(1)），不再逐个 /proc 扫 cmdline（旧版启动约 2s）；</li>
+     *   <li>pidfile 记录 exec 后的 nc server pid；{@code stop} 模式可精确清理。</li>
+     * </ul>
      */
     private static final String SCRIPT =
             "#!/system/bin/sh\n" +
-            "# P7Show SR shell relay: meter srfwd -> car shell listener -> 127.0.0.1:<target>\n" +
+            "# P7Show SR shell relay: meter srfwd -> car shell listener (persistent) -> 127.0.0.1:<target>\n" +
             "LP=" + RELAY_PORT + "\n" +
-            "SELF=" + REMOTE_SCRIPT + "\n" +
+            "PIDF=/data/local/tmp/p7srrelay.pid\n" +
             "TP=\"$1\"\n" +
-            "# 收集自身及全部祖先进程 pid（adbd 的包装 sh 可能也含脚本名，绝不能误杀）\n" +
-            "ANC=\" \"\n" +
-            "_p=$$\n" +
-            "while [ -n \"$_p\" ] && [ \"$_p\" != \"0\" ]; do\n" +
-            "  ANC=\"$ANC$_p \"\n" +
-            "  set -- $(cat /proc/$_p/stat 2>/dev/null)\n" +
-            "  _p=\"$4\"\n" +
-            "done\n" +
-            "kill_old() {\n" +
-            "  for d in /proc/[0-9]*; do\n" +
-            "    pid=${d#/proc/}\n" +
-            "    case \"$ANC\" in *\" $pid \"*) continue ;; esac\n" +
-            "    [ -r \"$d/cmdline\" ] || continue\n" +
-            "    c=$(tr '\\0' ' ' < \"$d/cmdline\" 2>/dev/null)\n" +
-            "    case \"$c\" in\n" +
-            "      *\"$SELF\"*|*\"nc -l -p $LP\"*) kill -9 \"$pid\" 2>/dev/null ;;\n" +
+            "stop_old() {\n" +
+            "  if [ -f \"$PIDF\" ]; then\n" +
+            "    old=$(cat \"$PIDF\" 2>/dev/null)\n" +
+            "    case \"$old\" in\n" +
+            "      ''|*[!0-9]*) ;;\n" +
+            "      *)\n" +
+            "        toybox pkill -9 -P \"$old\" 2>/dev/null\n" +
+            "        kill -9 \"$old\" 2>/dev/null\n" +
+            "        ;;\n" +
             "    esac\n" +
-            "  done\n" +
+            "  fi\n" +
+            "  rm -f \"$PIDF\" 2>/dev/null\n" +
             "}\n" +
-            "kill_old\n" +
+            "stop_old\n" +
             "[ \"$TP\" = \"stop\" ] && exit 0\n" +
-            "echo $$ > /data/local/tmp/p7srrelay.pid\n" +
-            "while true; do\n" +
-            "  toybox nc -l -p \"$LP\" 2>/dev/null | toybox nc -q 1 127.0.0.1 \"$TP\" 2>/dev/null\n" +
-            "  sleep 0.3\n" +
-            "done\n";
+            "echo $$ > \"$PIDF\"\n" +
+            "exec toybox nc -L -p \"$LP\" toybox nc -q 1 127.0.0.1 \"$TP\"\n";
 
     private static final Object LOCK = new Object();
     private static volatile Thread sThread;
@@ -207,7 +202,7 @@ public final class SrShellRelay {
                 t.start();
             }
         }
-        long deadline = System.currentTimeMillis() + 6000L;
+        long deadline = System.currentTimeMillis() + 8000L;
         while (System.currentTimeMillis() < deadline) {
             if (sListenerReady) {
                 return true;
@@ -273,6 +268,7 @@ public final class SrShellRelay {
         boolean scriptReady = false;
         while (gen == sGeneration && isEnabled(app)) {
             AdbTunnel.TunnelStream ts = null;
+            boolean ready = false;
             try {
                 if (!scriptReady) {
                     if (!deployScript(app)) {
@@ -295,49 +291,66 @@ public final class SrShellRelay {
                     ts.setReadTimeout(800);
                 } catch (Throwable ignore) {
                 }
-                boolean ready = false;
-                for (int i = 0; i < 12 && gen == sGeneration; i++) {
-                    if (probeLoopback()) {
+                /* beta42 r2：就绪判定改为非侵入式——读车机 /proc/net/tcp{,6} 看 7003 是否 LISTEN，
+                 * 不再连 7003 探活（旧 probe 会打断单连接管道且 startup 期探测完就永久放弃）。
+                 * toybox nc -L 是常驻多连接 server；最多等 6s，未就绪关闭流由外层循环重启重试。 */
+                long deadline = System.currentTimeMillis() + 6000L;
+                while (gen == sGeneration && System.currentTimeMillis() < deadline) {
+                    if (ts.isClosed()) {
+                        break;
+                    }
+                    if (isListeningViaShell(app, RELAY_PORT)) {
                         ready = true;
                         break;
                     }
                     try {
-                        Thread.sleep(150L);
+                        Thread.sleep(200L);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         break;
                     }
+                }
+                if (gen != sGeneration) {
+                    break;
                 }
                 if (ready) {
                     sListenerReady = true;
                     sLastError = "";
                     Log.i(TAG, "relay ready listen=0.0.0.0:" + RELAY_PORT
                             + " -> 127.0.0.1:" + targetPort + " (gen=" + gen + ")");
-                } else {
-                    sLastError = "shell 监听 " + RELAY_PORT + " 未就绪";
-                    Log.w(TAG, "relay listener not ready gen=" + gen + ": " + sLastError);
-                }
-                // drain shell stdout（脚本本身不输出；重定向后的 nc 错误也丢弃），直到流关闭
-                InputStream in = ts.getInputStream();
-                byte[] buf = new byte[2048];
-                while (gen == sGeneration) {
-                    try {
-                        int n = in.read(buf);
-                        if (n < 0) {
+                    /* drain shell stdout（脚本本身不输出，错误也已丢弃），直到流关闭 */
+                    InputStream in = ts.getInputStream();
+                    byte[] buf = new byte[2048];
+                    while (gen == sGeneration) {
+                        try {
+                            int n = in.read(buf);
+                            if (n < 0) {
+                                break;
+                            }
+                        } catch (SocketTimeoutException ste) {
+                            if (ts.isClosed()) {
+                                break;
+                            }
+                        } catch (IOException ioe) {
                             break;
                         }
-                    } catch (SocketTimeoutException ste) {
-                        if (ts.isClosed()) {
-                            break;
-                        }
-                    } catch (IOException ioe) {
-                        break;
                     }
+                    if (gen == sGeneration) {
+                        sLastError = "中继 shell 流已断开，自动重连";
+                        Log.w(TAG, "relay shell stream closed gen=" + gen + "，准备重连");
+                    }
+                } else {
+                    sLastError = ts.isClosed() ? "中继 shell 流已关闭"
+                            : ("shell 监听 " + RELAY_PORT + " 未就绪");
+                    Log.w(TAG, "relay not ready gen=" + gen + ": " + sLastError + "，关闭流重试");
                 }
             } catch (Throwable t) {
                 sLastError = t.getMessage() == null ? String.valueOf(t) : t.getMessage();
                 Log.w(TAG, "relay loop error gen=" + gen + ": " + sLastError);
             } finally {
+                if (gen == sGeneration) {
+                    sListenerReady = false;
+                }
                 if (ts != null) {
                     synchronized (LOCK) {
                         if (sStream == ts) {
@@ -349,15 +362,12 @@ public final class SrShellRelay {
                     } catch (Throwable ignore) {
                     }
                 }
-                if (gen == sGeneration) {
-                    sListenerReady = false;
-                }
             }
             if (gen != sGeneration || !isEnabled(app)) {
                 break;
             }
             try {
-                Thread.sleep(1200L);
+                Thread.sleep(700L);
             } catch (InterruptedException ie) {
                 Thread.currentThread().interrupt();
                 break;
@@ -421,19 +431,37 @@ public final class SrShellRelay {
         }
     }
 
-    /** 本机探测 shell 监听端口是否已起来（连接后会立即关闭，触发管道循环重开监听）。 */
-    private static boolean probeLoopback() {
-        Socket s = new Socket();
+    /**
+     * beta42 r2：非侵入式就绪检查——经 ADB shell 读 /proc/net/tcp{,6}，判断端口是否处于 LISTEN(0A)。
+     * 不向 7003 发起连接，因此不会消费连接/打断中继监听；失败只返回 false 由调用方重试。
+     */
+    private static boolean isListeningViaShell(Context app, int port) {
         try {
-            s.connect(new InetSocketAddress("127.0.0.1", RELAY_PORT), 400);
-            return true;
+            String out = execQuick(app, "cat /proc/net/tcp /proc/net/tcp6", 1800L);
+            return procHasListen(out, port);
         } catch (Throwable t) {
             return false;
-        } finally {
-            try {
-                s.close();
-            } catch (Throwable ignore) {
+        }
+    }
+
+    private static boolean procHasListen(String dump, int port) {
+        if (dump == null || dump.length() == 0) {
+            return false;
+        }
+        String hex = Integer.toHexString(port).toUpperCase();
+        while (hex.length() < 4) {
+            hex = "0" + hex;
+        }
+        String[] lines = dump.split("\\r?\\n");
+        for (int i = 0; i < lines.length; i++) {
+            String[] p = lines[i].trim().split("\\s+");
+            if (p.length < 4) {
+                continue;
+            }
+            if (p[1].toUpperCase().endsWith(":" + hex) && "0A".equalsIgnoreCase(p[3])) {
+                return true;
             }
         }
+        return false;
     }
 }

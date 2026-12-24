@@ -359,18 +359,21 @@ public final class SrDeployer115 {
                 boolean wantRelay = SrShellRelay.shouldUse(ctx) && relayTarget > 0;
                 if (wantRelay) {
                     SrShellRelay.setEnabled(ctx, true);
+                    advertisedPort = SrShellRelay.RELAY_PORT;
                     boolean relayOk = SrShellRelay.ensureStarted(ctx, relayTarget);
                     if (relayOk) {
-                        advertisedPort = SrShellRelay.RELAY_PORT;
                         log(cb, r, "SR 回传改走本机 ADB shell 中继：仪表 → 车机:" + advertisedPort
                                 + "（shell 监听）→ 127.0.0.1:" + relayTarget + "（App 接收端）；"
                                 + "依据：App 访问仪表走 ADB 隧道（mode=" + AdbTunnel.mode()
                                 + " transport=" + AdbTunnel.lastTransport() + "）");
                     } else {
+                        /* beta42 r2：中继未就绪也不回退 7000（UID 拦截下直连必然无帧，回写 7000 只会固化故障）；
+                         * 后台 relayLoop 持续重试 + 看门狗补拉，就绪后 srfwd 下一轮重连即走 7003。 */
                         String rerr = SrShellRelay.lastError();
-                        r.warn("SR shell 中继", "启动失败：" + rerr + "；按直连端口 " + effPort
-                                + " 写入（仪表需能直连车机 App，否则会无帧）");
-                        log(cb, r, "SR shell 中继启动失败：" + rerr + "，按直连端口写 " + effPort);
+                        r.warn("SR shell 中继", "暂未就绪（后台持续重试）：" + rerr
+                                + "；仍按中继端口 " + advertisedPort + " 写入，不回退直连 7000");
+                        log(cb, r, "SR shell 中继暂未就绪（后台持续重试）：" + rerr
+                                + "，仍写中继端口 " + advertisedPort + "（不回退直连 7000）");
                     }
                 } else if (SrShellRelay.isEnabled(ctx)) {
                     SrShellRelay.setEnabled(ctx, false);

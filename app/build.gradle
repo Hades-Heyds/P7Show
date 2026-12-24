@@ -143,7 +143,8 @@ android {
         // v2.3.0beta41: 地图链路部署兼容「仪表 FTP 拒绝写 /data/local/tmp（STOR 553）」——新增 sr/ 暂存回退：直写 local/tmp 仅写入阶段异常时，改传 /data/sr/mmlink.sh、mgrab.sh 并 SIZE+RETR MD5 校验，再用 30510 短命令 mv 搬入 /data/local/tmp（38B/37B，均≤40B；mkdir /data/sr 17B），mv 后以 mmlink c（sh=1 syn=1）与 mmlink i（vb/vm 对账）验证；remove 增 30510 rm 脚本本体兜底（27B/28B）并清 sr/ 暂存；statusText/selfTest 不再依赖 FTP SIZE 判在位，真实 FTP 错误写入 sLastFtpError（区分连接失败与 STOR 553 拒绝）；普通车直写路径不变，仅同配置 STOR 异常后记忆走暂存；versionCode 440
         // v2.3.0beta41 r2: 部署前先探目录、缺失先补建——MmRpcDeployer.deploy 开头经 Mm7.ensureTmpDir() 用 30510 短命令 ls -d /data/local/tmp（21B）探测，无 stdout 即判缺失，发 mkdir -p /data/local/tmp（24B）并复探确认；stage 回退分支同法探 /data/sr（ls -d 14B）缺失再 mkdir -p /data/sr（17B）；全部单条 ≤40B 走 LinkCmd 闸门（串行 ≥3s/失败不重试），探测异常不阻断 FTP 尝试；部署日志新增 dir| 行与 stage 目录说明；versionCode 441
         // v2.3.0beta42: SR 回传方向改走本机 ADB shell 监听中继（兼容车机按 UID 拦截 App 访问仪表内网导致 srfwd→车机 App:7000 超时）——新增 SrShellRelay（经 AdbTunnel.openShellStream 在 adbd 开常驻 shell：车机 /data/local/tmp/p7srrelay.sh 以 shell UID 监听 0.0.0.0:7003，toybox nc -l -p 7003 | toybox nc -q 1 127.0.0.1:<App 接收端口> 单向转发，脚本启动清理旧实例避免 7003 占用）；SrDeployer115.deploy 在 30510 探活走 ADB 隧道（mode=adb 或 lastTransport=adb）时启用中继并把 /data/sr/port 写 7003（普通直连车仍写 App 实际接收端口）；SrReceiverService 绑定时同步中继端口、看门狗补拉/写回端口、销毁时停中继；状态 JSON 增 relay；不改仪表开机自启/rc.local/p7boot.sh，车机侧只写 /data/local/tmp 运行期脚本；versionCode 442
-        versionCode 442
+        // v2.3.0beta42 r2: 修复 shell 中继就绪自检失败——①relay 脚本改 toybox nc -L 常驻多连接监听（每个入站连接 fork toybox nc -q 1 127.0.0.1:<targetPort>），不再单连接管道循环；按 pidfile O(1) 杀旧 server+子进程（pkill -P）后 exec，启动约 80ms；②就绪判定废弃 probeLoopback（连 7003 会打断单连接管道且启动期 1.8s 探测完就永久放弃），改为经 ADB shell 读 /proc/net/tcp{,6} 判 7003 LISTEN（非侵入），relayLoop 6s 内每 200ms 重探，未就绪/流断关闭重试并记日志；③ensureStarted 等 8s；中继启用时 /data/sr/port 始终写 7003，未就绪也不再回退 7000（后台循环重试 + 看门狗补拉），仅 mode=direct/直连车写原接收端口；versionCode 443
+        versionCode 443
         versionName "2.3.0beta42"
     }
 

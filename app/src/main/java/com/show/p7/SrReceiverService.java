@@ -553,14 +553,17 @@ public class SrReceiverService extends Service {
                      * 中继不可用则回退写本机实际监听端口 p（仪表需能直连 App）。 */
                     int advertised = p;
                     try {
-                        if (SrShellRelay.isEnabled(SrReceiverService.this)) {
+                        if (SrShellRelay.isEnabled(SrReceiverService.this)
+                                && AdbTunnel.allowed(SrReceiverService.this)) {
+                            /* beta42 r2：中继已启用就保持写 7003（即使当前还没就绪，后台持续重试；
+                             * 回退写 p=7000 在 UID 拦截车上必然无帧，只会固化故障） */
+                            advertised = SrShellRelay.RELAY_PORT;
                             if (SrShellRelay.ensureStarted(SrReceiverService.this, p)) {
-                                advertised = SrShellRelay.RELAY_PORT;
                                 Log.i(TAG, "shell relay active: meter -> car:" + advertised
                                         + " (shell) -> 127.0.0.1:" + p);
                             } else {
-                                Log.w(TAG, "shell relay enabled but not ready: " + SrShellRelay.lastError()
-                                        + ", write direct port " + p);
+                                Log.w(TAG, "shell relay enabled but not ready yet: " + SrShellRelay.lastError()
+                                        + ", keep RELAY_PORT " + advertised + " and retry in background");
                             }
                         }
                     } catch (Throwable t) {
@@ -806,7 +809,8 @@ public class SrReceiverService extends Service {
                      * 另：中继就绪但从未收到帧（如部署时中继就绪晚于 port 写入）时，补写一次 7003，
                      * 让仪表 srfwd 下一轮重连拨到 shell 监听端口。 */
                     try {
-                        if (SrShellRelay.isEnabled(SrReceiverService.this)) {
+                        if (SrShellRelay.isEnabled(SrReceiverService.this)
+                                && AdbTunnel.allowed(SrReceiverService.this)) {
                             int bp = boundPort();
                             if (!SrShellRelay.isRunning()) {
                                 if (bp > 0 && SrShellRelay.ensureStarted(SrReceiverService.this, bp)) {
