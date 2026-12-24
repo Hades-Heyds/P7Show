@@ -148,8 +148,9 @@ android {
         // v2.3.0beta43 r2: ①ADAS 圆环徽标放大（直径 0.62→0.74×车速字号、文字 0.29→0.265×、边框 0.030×，圆环与 LCC/ACC/NGP 文本留白不再贴边，daylight 圆环透明度 0.52→0.58）；②设置页顶部开源卡片文案改「开源声明·必读事项」，卡片与开源声明页仓库地址/链接均修正为 github.com/Hades-Heyds/P7Show（https://github.com/Hades-Heyds/P7Show）；③七分屏/全屏 3D 与固定 2D 歌词整体下移：歌词模块顶部（首行文字上缘）对齐右侧展开/收起按钮 #entryToggleBtn 垂直中线（top7=top=(btn.top+btn.bottom)/2），三分屏仍对齐时速模块下缘；versionCode 445
         // v2.3.0beta44: ①左上电量图标改为圆圈内闪电（SVG，保持原高度并随全屏等比缩放）；②非 P 档默认镜头按附图调整：七分屏 yaw160/pitch12、全屏 yaw145/pitch14（左后 3/4 视角，距离沿用原定距）；③设置页「恢复默认归位视角」旁并排新增「记忆角度」按钮，6 场景（P/非P×三分屏/七分屏/全屏）分别记忆当前相机 yaw/pitch/距离并 localStorage 持久化，切换场景优先用记忆角度，「恢复默认归位视角」清除当前场景记忆回代码默认；④「仪表链路」「车辆数据连接」两个入口移到开源声明卡片下、常用开关卡片上方；⑤SR 预览 mock 车速改为 30-120 km/h 波动，预览态模拟 D 档显示速度 + LCC 徽标并驱动轮胎旋转（绕过 P 档/静止锁）；⑥twilight 场景名称/日期时间/档位速度/续航行/歌词（当前与前后句）统一白字 + 高对比黑色描边阴影，歌词颜色与透明度不变；versionCode 446
         // v2.3.0beta45: ①设置页「恢复默认归位视角」按钮文本改为「默认视角」（id/行为不变）；②「随时间同步」「退出前台浮窗」两开关包入 #homeQuickPair 并排同一行（flex 1:1）；③twilight 场景去除字体八向零模糊黑边描边，只保留柔和黑色投影/阴影（DOM 与 3D 歌词同步，歌词颜色/透明度不变）；④左上圆圈闪电电量图标放大至与旁边电量百分比字体同尺寸（2.1vw，全屏按 --p7-rf-scale 同比缩放）；versionCode 447
-        versionCode 447
-        versionName "2.3.0beta45"
+        // v2.3.0beta46: 修正并排行——「退出前台浮窗」与「D档地图」同排（#homeQuickPair），「随时间同步」恢复单独一行；其余同 beta45（默认视角文案/twilight去黑边留阴影/电量图标放大到字号尺寸）；versionCode 448
+        versionCode 448
+        versionName "2.3.0beta46"
     }
 
     buildTypes {
