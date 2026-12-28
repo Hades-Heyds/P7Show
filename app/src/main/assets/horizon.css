@@ -1,0 +1,485 @@
+@font-face { font-family:MiSans; src:url("MiSans-Light.woff2") format("woff2"); font-weight:300; font-display:swap }
+@font-face { font-family:MiSans; src:url("MiSans-Bold.woff2") format("woff2"); font-weight:700; font-display:swap }
+
+body { --avatar-left:28px; --avatar-top:16px; --avatar-size:64px; --edge:var(--avatar-left); --safe-top:32px; --top:calc(max(var(--safe-top, 32px), calc(var(--avatar-top) + var(--avatar-size))) + 1.4vh); --ink:#f3f8ff; background:#071022 }
+body.sky-daylight, body.sky-morning { --ink:#102942 }
+body.sky-morning #rangeName, body.sky-daylight #rangeName,
+body.sky-morning #gearSpeedVal, body.sky-daylight #gearSpeedVal,
+body.sky-morning #rangeInfoRow, body.sky-daylight #rangeInfoRow,
+body.sky-morning #rangeBattPct, body.sky-daylight #rangeBattPct,
+body.sky-morning #rangeKm, body.sky-daylight #rangeKm {
+  color: var(--ink) !important;
+  -webkit-text-stroke: 0 !important;
+  text-shadow: none !important;
+}
+body.sky-morning #rangeBar, body.sky-daylight #rangeBar {
+  background-color: rgba(16, 41, 66, 0.16) !important;
+}
+/* 音乐播放器总开关关闭时隐藏歌曲卡片、2D歌词与底部频谱 */
+body.music-off #songMeta,
+body.music-off #lyricPanel,
+body.music-off #freqCanvas {
+  display: none !important;
+}
+body.lyric-off #lyricPanel {
+  display: none !important;
+}
+
+/* 左上角排版：圆角胶囊 PRND（左） + 电池图标/剩余电量/剩余续航与绿条（右），去掉“我的P7”并与下方时钟左边缘精准对齐 */
+body #rangeModule {
+  left: var(--edge) !important;
+  top: var(--top) !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 0.9em !important;
+  font: 300 min(2.6vh, 4.2vw)/1 MiSans, "Roboto", sans-serif !important;
+  color: var(--ink) !important;
+}
+body #rangeMain {
+  display: none !important;
+}
+body #gearSpeedWrap {
+  order: -1 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+body #gearSpeedRow {
+  display: block !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  overflow: visible !important;
+}
+body #gearSpeedVal {
+  display: none !important;
+}
+/* 辅助驾驶仪表徽标（ACC/LCC/NGP）：固定在车机左上头像右侧，与头像等大，蓝色方向盘开口圆环 + 底部文字 */
+body { --adas-blue: #3b93ff; }
+body.sky-daylight, body.sky-morning { --adas-blue: #1f74ff; }
+body #adasBadge {
+  position: fixed !important;
+  left: calc(var(--avatar-left) + var(--avatar-size) + 14px) !important;
+  top: var(--avatar-top) !important;
+  z-index: 20 !important;
+  width: var(--avatar-size) !important;
+  height: var(--avatar-size) !important;
+  box-sizing: border-box !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  align-items: center !important;
+  justify-content: center !important;
+  pointer-events: none !important;
+}
+body #adasBadgeIcon {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  display: block !important;
+  color: var(--adas-blue) !important;
+  filter: drop-shadow(0 0 6px rgba(59, 147, 255, 0.34)) !important;
+  transition: color 0.95s ease, filter 0.95s ease !important;
+}
+body.sky-daylight #adasBadgeIcon, body.sky-morning #adasBadgeIcon {
+  filter: drop-shadow(0 1px 4px rgba(31, 116, 255, 0.22)) !important;
+}
+body #adasBadgeTxt {
+  position: absolute !important;
+  left: 50% !important;
+  bottom: 3px !important;
+  transform: translateX(-50%) !important;
+  color: var(--ink) !important;
+  font-family: MiSans, "Roboto", sans-serif !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.03em !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  text-shadow: none !important;
+  transition: color 0.95s ease !important;
+}
+body.charge-scene #adasBadge {
+  display: none !important;
+}
+body #gears {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.44em !important;
+  padding: 0.34em 0.62em !important;
+  border: 1px solid rgba(199, 218, 245, 0.34) !important;
+  background: rgba(131, 156, 196, 0.14) !important;
+  border-radius: 999px !important;
+  line-height: 1 !important;
+}
+body.sky-daylight #gears, body.sky-morning #gears {
+  border-color: rgba(16, 41, 66, 0.28) !important;
+  background: rgba(255, 255, 255, 0.32) !important;
+}
+body #gears span {
+  width: 0.78em;
+  text-align: center;
+  font-weight: 300;
+  opacity: 0.50;
+  color: var(--ink) !important;
+  transition: opacity 0.22s ease, font-weight 0.22s ease, color 0.95s ease;
+}
+body #gears span.selected {
+  font-weight: 700 !important;
+  opacity: 1 !important;
+}
+body #rangeLeft {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+body #rangeSub {
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 0.30em !important;
+}
+body #rangeInfoRow {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0.36em !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  font-size: 0.88em !important;
+  font-variant-numeric: tabular-nums !important;
+}
+body #rangeInfoBatt {
+  display: inline-flex !important;
+  align-items: center !important;
+  width: 1.38em !important;
+  height: 0.76em !important;
+  color: var(--ink) !important;
+}
+body #rangeInfoBatt svg {
+  width: 100% !important;
+  height: 100% !important;
+  display: block !important;
+}
+body #rangeBattPct {
+  margin: 0 !important;
+  font-family: MiSans, sans-serif !important;
+  font-weight: 700 !important;
+  font-size: 1em !important;
+  color: var(--ink) !important;
+  opacity: 1 !important;
+}
+body #rangeSepKm {
+  opacity: 0.55 !important;
+  margin: 0 0.05em !important;
+  color: var(--ink) !important;
+}
+body #rangeKm {
+  font-family: MiSans, sans-serif !important;
+  font-weight: 300 !important;
+  font-size: 0.92em !important;
+  color: var(--ink) !important;
+  opacity: 0.92 !important;
+}
+body #rangeKmUnit {
+  font-size: 0.82em !important;
+  margin-left: 0.14em !important;
+  opacity: 0.78 !important;
+}
+body #rangeBar {
+  width: 100% !important;
+  min-width: 5.4em !important;
+  height: max(3px, 0.42vh) !important;
+  border-radius: 999px !important;
+  background-color: rgba(129, 153, 179, 0.42) !important;
+}
+body #rangeBarFill {
+  background: #38da91 !important;
+  border-radius: 999px !important;
+}
+body.sky-daylight #rangeBarFill, body.sky-morning #rangeBarFill {
+  background: #00885a !important;
+}
+/* 四个时段切换时 UI 文字与毛玻璃控件柔和过渡 */
+body #clock, body #clockTime, body #clockDate, body #clockWeek, body #clockDay,
+body #rangeName, body #gearSpeedVal, body #rangeInfoRow, body #rangeBattPct, body #rangeKm, body #rangeBar,
+body #gears, body #gears span, body #rangeInfoBatt,
+body .quickEntryBtn {
+  transition: color 0.95s ease, background-color 0.95s ease, border-color 0.95s ease, text-shadow 0.95s ease !important;
+}
+body.charge-scene {
+  --ink:#f3f8ff;
+  background:#000000 !important;
+}
+body.charge-scene::before, body.charge-scene::after {
+  display:none !important;
+  animation:none !important;
+}
+
+/* 左上角 MiSans 细体大号时钟与中文星期 + MM/DD 日期 */
+body #clock, body #clockTime, body #clockDate, body #clockWeek, body #clockDay {
+  color:var(--ink) !important;
+  font-family:MiSans, "Roboto", sans-serif !important;
+  font-weight:300 !important;
+  letter-spacing:-.035em;
+  line-height:1.02 !important;
+  text-shadow:none !important;
+}
+body #clock {
+  left:var(--edge) !important;
+  font-variant-numeric:tabular-nums;
+}
+body #clockTime { font-size:min(10.5vh, 7.6vw) !important; }
+body #clockDate { gap:.18em !important; margin-top:.22em !important; white-space:nowrap }
+body #clockWeek, body #clockDay { font-size:min(4.6vh, 3.3vw) !important; line-height:1.18 !important; letter-spacing:.01em !important; }
+
+/* 导航信息卡片：与暮光版磨砂玻璃语言统一，去除生硬四边雾化灰底，昼夜自适应配色与圆角玻璃质感 */
+body #navCard {
+  border-radius: 18px !important;
+  font-family: MiSans, "Roboto", "Microsoft YaHei", sans-serif !important;
+  color: var(--ink) !important;
+  text-shadow: none !important;
+  border: 1px solid rgba(200, 224, 255, 0.22) !important;
+  box-shadow: 0 10px 28px rgba(4, 10, 24, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  padding: calc(var(--nh) * 0.095) calc(var(--nh) * 0.145) calc(var(--nh) * 0.105) calc(var(--nh) * 0.135) !important;
+  transition: width 0.42s cubic-bezier(0.22, 0.61, 0.36, 1), color 0.95s ease, border-color 0.95s ease, box-shadow 0.95s ease !important;
+}
+body #navCard::before {
+  background: linear-gradient(145deg, rgba(20, 32, 54, 0.56) 0%, rgba(12, 22, 38, 0.42) 100%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+  backdrop-filter: blur(22px) saturate(160%) !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  transition: background 0.95s ease !important;
+}
+body #navCard #navMain {
+  gap: calc(var(--nh) * 0.08) !important;
+}
+body #navCard #navIconWrap {
+  width: calc(var(--nh) * 0.48) !important;
+  height: calc(var(--nh) * 0.48) !important;
+}
+body #navCard #navArw {
+  color: #60a5fa !important;
+}
+body #navCard #navArw svg {
+  filter: drop-shadow(0 2px 6px rgba(10, 24, 52, 0.28)) !important;
+}
+body #navCard #navDistRow {
+  display: flex !important;
+  align-items: baseline !important;
+  flex-wrap: nowrap !important;
+  white-space: nowrap !important;
+  gap: calc(var(--nh) * 0.025) !important;
+  min-width: 0 !important;
+}
+body #navCard #navSegVal {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: calc(var(--nh) * 0.31);
+}
+body #navCard #navSegUnit {
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  font-size: calc(var(--nh) * 0.16);
+  margin-left: 0.04em !important;
+}
+body #navCard #navRoad {
+  opacity: 0.86 !important;
+}
+body #navCard #navMeta {
+  color: rgba(235, 244, 255, 0.86) !important;
+}
+body #navCard #navMeta .navMetaSep {
+  background: rgba(255, 255, 255, 0.20) !important;
+}
+body #navCard #navBar {
+  height: 3px !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+}
+body.sky-daylight #navCard, body.sky-morning #navCard {
+  color: #102942 !important;
+  text-shadow: none !important;
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 8px 26px rgba(16, 41, 66, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.78) !important;
+}
+body.sky-daylight #navCard::before, body.sky-morning #navCard::before {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.68) 0%, rgba(238, 246, 255, 0.50) 100%) !important;
+}
+body.sky-daylight #navCard #navArw, body.sky-morning #navCard #navArw {
+  color: #1a6dff !important;
+}
+body.sky-daylight #navCard #navArw svg, body.sky-morning #navCard #navArw svg {
+  filter: none !important;
+}
+body.sky-daylight #navCard #navMeta, body.sky-morning #navCard #navMeta {
+  color: rgba(16, 41, 66, 0.82) !important;
+}
+body.sky-daylight #navCard #navMeta .navMetaSep, body.sky-morning #navCard #navMeta .navMetaSep {
+  background: rgba(16, 41, 66, 0.18) !important;
+}
+body.sky-daylight #navCard #navMeta .navMetaItem.warn .navMVal,
+body.sky-morning #navCard #navMeta .navMetaItem.warn .navMVal {
+  color: #d97706 !important;
+}
+body.sky-daylight #navCard #navBar, body.sky-morning #navCard #navBar {
+  background: rgba(16, 41, 66, 0.10) !important;
+}
+
+/* 桌面小地图卡片：去掉四边渐变遮罩，与导航卡片保持统一的圆角玻璃矩形外框 */
+body #mmCard {
+  border-radius: 18px !important;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  border: 1px solid rgba(200, 224, 255, 0.22) !important;
+  box-shadow: 0 10px 28px rgba(4, 10, 24, 0.28) !important;
+  box-sizing: border-box !important;
+  transition: border-color 0.95s ease, box-shadow 0.95s ease !important;
+}
+body.sky-daylight #mmCard, body.sky-morning #mmCard {
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 8px 26px rgba(16, 41, 66, 0.12) !important;
+}
+
+/* 原版右上角竖排快捷入口 (#quickEntryRow: 收起/设置/车辆状态/SR/地图) -> 改到左下角横向排列！ */
+body #quickEntryRow {
+  left: var(--edge) !important;
+  right: auto !important;
+  top: auto !important;
+  bottom: calc(24px + 2.4vh) !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 1.0vh !important;
+}
+body.charge-scene #quickEntryRow {
+  display: none !important;
+}
+body #quickEntryGroup {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 1.0vh !important;
+  width: auto !important;
+  transform-origin: left center !important;
+  transform: translateX(0) scaleX(1) !important;
+}
+body #quickEntryRow.qe-collapsed #quickEntryGroup {
+  opacity: 0 !important;
+  transform: translateX(-1.2vh) scaleX(0.92) !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+/* 展开时箭头朝左（可向左收起），收起时箭头朝右（可向右展开） */
+body #entryToggleBtn .quickEntryIcon { transform: rotate(-90deg) !important; }
+body #quickEntryRow.qe-collapsed #entryToggleBtn .quickEntryIcon { transform: rotate(90deg) !important; }
+
+body .quickEntryBtn {
+  font-family: MiSans, "Segoe UI", sans-serif !important;
+  background: rgba(20, 32, 54, 0.34) !important;
+  border: 1px solid rgba(200, 222, 250, 0.24) !important;
+  color: var(--ink) !important;
+}
+body.sky-daylight .quickEntryBtn, body.sky-morning .quickEntryBtn {
+  background: rgba(255, 255, 255, 0.48) !important;
+  border: 1px solid rgba(16, 41, 66, 0.18) !important;
+  color: #102942 !important;
+}
+
+/* 三种屏宽统一将音乐播放器组件固定在右下角，与左下角快捷栏底边齐平 */
+body #songMeta {
+  left: auto !important;
+  right: var(--edge) !important;
+  bottom: calc(24px + 2.4vh) !important;
+  height: 8.8vh !important;
+  border-radius: 1.4vh !important;
+}
+body.charge-scene #songMeta,
+body.charge-scene #p7wxBadge {
+  display: none !important;
+}
+/* 天气状态角标上移至右下音乐卡片上方，避免遮挡播放/切歌按钮 */
+body #p7wxBadge {
+  right: var(--edge) !important;
+  bottom: calc(24px + 12.6vh) !important;
+}
+
+/* 充电场景：隐藏原时钟与左上角常规栏，改为小米 SU7 风格左上角充电信息卡片 */
+body.charge-scene #clock, body.charge-scene #rangeModule {
+  display: none !important;
+}
+body #chargeInfoModule {
+  left: var(--edge) !important;
+  top: calc(max(var(--safe-top, 32px), 7.8vh) + 2.4vh) !important;
+  bottom: auto !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 0.75vh !important;
+  font-family: MiSans, "Roboto", sans-serif !important;
+  font-variant-numeric: tabular-nums;
+  color: #f3f9f5 !important;
+}
+body #chargeInfoModule .chargeHeroRow {
+  display: flex;
+  align-items: baseline;
+  gap: 0.25em;
+  line-height: 1.0;
+  margin-bottom: 0.6vh;
+}
+body #chargeRangeVal {
+  font-size: min(8.2vh, 6.2vw);
+  font-weight: 300;
+  letter-spacing: -0.03em;
+}
+body #chargeInfoModule .chargeHeroUnit {
+  font-size: min(3.4vh, 2.5vw);
+  font-weight: 300;
+  opacity: 0.88;
+}
+body #chargeInfoModule .chargeSubLine {
+  font-size: min(2.0vh, 1.55vw);
+  font-weight: 300;
+  color: rgba(235, 246, 240, 0.86);
+  display: flex;
+  align-items: center;
+  gap: 1.0em;
+  flex-wrap: wrap;
+}
+body #chargeInfoModule .chargeDivider {
+  width: min(26vh, 22vw);
+  height: 1px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0.9vh 0 0.7vh;
+}
+body #chargeInfoModule .chargeTypeLabel {
+  font-size: min(2.0vh, 1.55vw);
+  font-weight: 400;
+  color: rgba(235, 246, 240, 0.78);
+}
+
+@media(max-aspect-ratio:11/10) {
+  body { --edge:var(--avatar-left) }
+  body #clockTime { font-size:min(9.5vh, 14vw) !important }
+  body #clockWeek, body #clockDay { font-size:min(4.2vh, 6.2vw) !important }
+  body #chargeRangeVal { font-size:min(7.5vh, 12vw) }
+  body #chargeInfoModule .chargeSubLine, body #chargeInfoModule .chargeTypeLabel { font-size:min(2.0vh, 3.2vw) }
+  body #quickEntryRow, body #quickEntryGroup { gap:0.7vh !important }
+  body .quickEntryBtn { width:5.6vh !important; height:5.6vh !important; min-height:40px !important; font-size:1.05vh !important }
+  body #songMeta { height:7.8vh !important; padding:0 1.0vh 0 0.9vh !important; gap:0.85vh !important }
+  body #songCoverImg { width:5.2vh !important; height:5.2vh !important }
+  body #songTitle { font-size:2.1vh !important }
+  body #songArtist { font-size:1.5vh !important }
+  body #songCtrlRow { gap:1.5vh !important }
+}
