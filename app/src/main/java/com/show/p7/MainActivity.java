@@ -3,12 +3,14 @@ package com.show.p7;
 import com.xpeng.p7show.R;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -33,9 +35,12 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
 import android.webkit.JavascriptInterface;
 import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
@@ -107,7 +112,19 @@ public class MainActivity extends Activity {
     private static final double F_MIN = 30.0;
     private static final double F_MAX = 10000.0;
 
+    private static final String PREFS_UI = "p7show_ui_prefs";
+    private static final String KEY_IMMERSIVE_STATUS_BAR = "immersive_status_bar";
+    private static final int CARPLAY_STATUS_BAR_PX_1200 = 90;
+
     private WebView webView;
+    private View rootContainer;
+    private View statusBarMask;
+    private boolean lastMaskShown = false;
+    private int currentMaskColor = 0;
+    private int currentMaskHeight = -1;
+    private ValueAnimator maskColorAnimator;
+    private int lastContainerWidth = -1;
+    private volatile boolean immersiveStatusBar = true;
 
     /** 红绿灯倒计时 SDK 会话（路径A：SDK 初始化 + 定位上报 + 500ms 灯态轮询） */
 
@@ -215,6 +232,43 @@ public class MainActivity extends Activity {
                 /* 读取异常返回 0 */
             }
             return 0;
+        }
+
+        /** 获取车机系统是否处于黑夜模式（uiMode == UI_MODE_NIGHT_YES）。 */
+        @JavascriptInterface
+        public boolean isSystemNightMode() {
+            return MainActivity.this.isSystemNightMode(null);
+        }
+
+        /** 获取是否开启沉浸式状态栏（true=铺满全屏，false=1/3 与 2/3 分屏顶部覆盖 90px 黑/白遮罩对齐 CarPlay）。 */
+        @JavascriptInterface
+        public boolean isImmersiveStatusBar() {
+            return immersiveStatusBar;
+        }
+
+        /** 切换沉浸式状态栏并持久化，立即在 UI 线程平滑过渡生效。 */
+        @JavascriptInterface
+        public void setImmersiveStatusBar(final boolean immersive) {
+            immersiveStatusBar = immersive;
+            try {
+                getSharedPreferences(PREFS_UI, MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(KEY_IMMERSIVE_STATUS_BAR, immersive)
+                        .apply();
+            } catch (Throwable ignored) {
+            }
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    applyStatusBarMode(null, true);
+                }
+            });
+        }
+
+        /** 返回非沉浸式顶部状态栏高度（px，按 1200 屏高实测 90px 等比换算）。 */
+        @JavascriptInterface
+        public int getNonImmersiveBarHeightPx() {
+            return resolveStatusBarHeightPx();
         }
     }
 
@@ -718,8 +772,31 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        rootContainer = findViewById(R.id.container);
+        statusBarMask = findViewById(R.id.status_bar_mask);
+        immersiveStatusBar = getSharedPreferences(PREFS_UI, MODE_PRIVATE)
+                .getBoolean(KEY_IMMERSIVE_STATUS_BAR, true);
 
         applyImmersiveMode(); // 沉浸全屏：隐藏状态栏与导航栏
+        applyStatusBarMode(null, false); // 冷启动直接落位遮罩（不挤压 WebView、无闪烁）
+        if (rootContainer != null) {
+            rootContainer.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override
+                public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                           int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    int w = right - left;
+                    if (w > 0 && w != lastContainerWidth) {
+                        lastContainerWidth = w;
+                        rootContainer.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                applyStatusBarMode(null, true);
+                            }
+                        });
+                    }
+                }
+            });
+        }
 
         webView = findViewById(R.id.webview);
         webView.setFitsSystemWindows(false); // 内容延伸到系统栏后面（配合沉浸 flags）
@@ -1053,13 +1130,200 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isSystemNightMode(Configuration cfg) {
+        try {
+            Configuration c = (cfg != null) ? cfg : getResources().getConfiguration();
+            return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private int getMaxDisplayWidthPx() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                return getWindowManager().getMaximumWindowMetrics().getBounds().width();
+            } catch (Throwable ignored) {
+            }
+        }
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private int getMaxDisplayHeightPx() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                return getWindowManager().getMaximumWindowMetrics().getBounds().height();
+            } catch (Throwable ignored) {
+            }
+        }
+        return getResources().getDisplayMetrics().heightPixels;
+    }
+
+    private int getCurrentWindowWidthPx() {
+        if (rootContainer != null && rootContainer.getWidth() > 0) {
+            return rootContainer.getWidth();
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            try {
+                return getWindowManager().getCurrentWindowMetrics().getBounds().width();
+            } catch (Throwable ignored) {
+            }
+        }
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
+    private boolean isFullScreenWindow() {
+        int maxW = getMaxDisplayWidthPx();
+        int curW = getCurrentWindowWidthPx();
+        return maxW > 0 && curW > 0 && curW >= Math.round(maxW * 0.80f);
+    }
+
+    private int resolveStatusBarHeightPx() {
+        int maxH = getMaxDisplayHeightPx();
+        if (maxH > 0) {
+            return Math.round(CARPLAY_STATUS_BAR_PX_1200 * (maxH / 1200f));
+        }
+        return CARPLAY_STATUS_BAR_PX_1200;
+    }
+
+    /**
+     * 按「沉浸式状态栏」开关控制顶部 90px 独立遮罩层（不改变 rootContainer padding 或 WebView 高度）：
+     * - 开，或全屏窗口：遮罩滑出隐藏、透明状态栏；
+     * - 关（仅 1/3 与 2/3 分屏）：保持小鹏 areaType="immersion"（防止 WMS 自绘 #303030 灰边），
+     *   顶部覆盖 90px（按 1200 屏高等比）独立遮罩（黑夜 #000000 / 白天 #FFFFFF），对齐 CarPlay 且不压扁画面。
+     */
+    private void applyStatusBarMode(Configuration cfg, boolean animate) {
+        if (rootContainer != null && rootContainer.getPaddingTop() != 0) {
+            rootContainer.setPadding(0, 0, 0, 0);
+        }
+        if (statusBarMask == null) return;
+        boolean night = isSystemNightMode(cfg);
+        boolean effectiveImmersive = immersiveStatusBar || isFullScreenWindow();
+        boolean wantShow = !effectiveImmersive;
+        int sbH = resolveStatusBarHeightPx();
+        int barColor = night ? 0xFF000000 : 0xFFFFFFFF;
+
+        if (sbH != currentMaskHeight) {
+            ViewGroup.LayoutParams lp = statusBarMask.getLayoutParams();
+            if (lp != null) {
+                lp.height = sbH;
+                statusBarMask.setLayoutParams(lp);
+            }
+            currentMaskHeight = sbH;
+        }
+
+        getWindow().setStatusBarColor(wantShow ? barColor : 0x00000000);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsAppearance(
+                        (wantShow && !night) ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS);
+            }
+        }
+
+        if (wantShow == lastMaskShown && (!wantShow || barColor == currentMaskColor)) {
+            return;
+        }
+
+        if (wantShow) {
+            if (!lastMaskShown) {
+                statusBarMask.animate().cancel();
+                if (maskColorAnimator != null) {
+                    maskColorAnimator.cancel();
+                    maskColorAnimator = null;
+                }
+                statusBarMask.setBackgroundColor(barColor);
+                currentMaskColor = barColor;
+                lastMaskShown = true;
+                if (!animate) {
+                    statusBarMask.setTranslationY(0f);
+                    statusBarMask.setAlpha(1f);
+                    statusBarMask.setVisibility(View.VISIBLE);
+                } else {
+                    if (statusBarMask.getVisibility() != View.VISIBLE) {
+                        statusBarMask.setTranslationY(-sbH);
+                        statusBarMask.setAlpha(0f);
+                        statusBarMask.setVisibility(View.VISIBLE);
+                    }
+                    statusBarMask.animate()
+                            .translationY(0f)
+                            .alpha(1f)
+                            .setDuration(260L)
+                            .setInterpolator(new DecelerateInterpolator(1.6f))
+                            .withEndAction(null)
+                            .start();
+                }
+            } else if (barColor != currentMaskColor) {
+                if (maskColorAnimator != null) {
+                    maskColorAnimator.cancel();
+                    maskColorAnimator = null;
+                }
+                if (!animate) {
+                    statusBarMask.setBackgroundColor(barColor);
+                    currentMaskColor = barColor;
+                } else {
+                    maskColorAnimator = ValueAnimator.ofArgb(currentMaskColor, barColor);
+                    maskColorAnimator.setDuration(280L);
+                    maskColorAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                        @Override
+                        public void onAnimationUpdate(ValueAnimator animation) {
+                            int c = (Integer) animation.getAnimatedValue();
+                            currentMaskColor = c;
+                            if (statusBarMask != null) {
+                                statusBarMask.setBackgroundColor(c);
+                            }
+                        }
+                    });
+                    maskColorAnimator.start();
+                }
+            }
+        } else {
+            lastMaskShown = false;
+            statusBarMask.animate().cancel();
+            if (maskColorAnimator != null) {
+                maskColorAnimator.cancel();
+                maskColorAnimator = null;
+            }
+            if (!animate || statusBarMask.getVisibility() != View.VISIBLE) {
+                statusBarMask.setVisibility(View.GONE);
+                statusBarMask.setTranslationY(-sbH);
+                statusBarMask.setAlpha(0f);
+            } else {
+                final int hideOffset = sbH;
+                statusBarMask.animate()
+                        .translationY(-hideOffset)
+                        .alpha(0f)
+                        .setDuration(220L)
+                        .setInterpolator(new AccelerateDecelerateInterpolator())
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!lastMaskShown && statusBarMask != null) {
+                                    statusBarMask.setVisibility(View.GONE);
+                                }
+                            }
+                        })
+                        .start();
+            }
+        }
+    }
+
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         // 焦点变化可能让系统栏重新出现，重获焦点时再次隐藏（沉浸模式标准做法）
         if (hasFocus) {
             applyImmersiveMode();
+            applyStatusBarMode(null, false);
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        applyImmersiveMode();
+        applyStatusBarMode(newConfig, true);
     }
 
     @Override
@@ -1067,6 +1331,7 @@ public class MainActivity extends Activity {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
         // 分屏进出/比例变化会让系统状态栏重新出现，重新应用沉浸式消除顶部黑边
         applyImmersiveMode();
+        applyStatusBarMode(newConfig, true);
     }
 
     @Override
@@ -2330,6 +2595,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (maskColorAnimator != null) {
+            try { maskColorAnimator.cancel(); } catch (Throwable ignore) { }
+            maskColorAnimator = null;
+        }
+        if (statusBarMask != null) {
+            try { statusBarMask.animate().cancel(); } catch (Throwable ignore) { }
+        }
         releaseMicCapture();
         stopLyricPolling();
         // v1.0 §7：释放会话状态机定时器（只清本地计时，不发 RPC；仪表侧已由 onStop 的 stop 收尾）
