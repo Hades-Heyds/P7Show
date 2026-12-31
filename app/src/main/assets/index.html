@@ -3313,7 +3313,7 @@
         </button>
         <button id="drawerUiMenuBtn" class="drawerMenuItem" type="button">
           <span class="drawerItemIcon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M7 9h4M7 12h7"/></svg></span>
-          <span class="drawerItemText"><span class="drawerItemTitle">界面元素</span><span class="drawerItemSub">歌词 · 频谱 · 光晕</span></span>
+          <span class="drawerItemText"><span class="drawerItemTitle">界面元素</span><span class="drawerItemSub">状态栏 · 歌词 · 频谱 · 光晕</span></span>
           <span class="drawerItemArrow">›</span>
         </button>
         <button id="drawerPreviewMenuBtn" class="drawerMenuItem" type="button">
@@ -3587,6 +3587,11 @@
         <div class="drawerPageTitle">界面元素</div>
       </div>
       <div id="uiPageBody">
+        <div class="drawerGroup" id="drawerStatusBarGroup">
+          <div class="drawerGroupTitle">状态栏</div>
+          <button id="drawerImmersiveStatusBarBtn" class="skyBtn on" type="button">沉浸式状态栏：开</button>
+          <div style="margin-top:calc(var(--u)*0.45);font-size:calc(var(--u)*0.78);line-height:1.35;opacity:0.66;">关闭后顶部覆盖 90px 状态栏遮罩（车机黑夜为黑边、白天为白边，不挤压画面），仅 1/3 与 2/3 分屏生效，全屏始终沉浸</div>
+        </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">频谱</div>
           <button id="drawerSpectrumBtn" class="skyBtn" type="button">频谱：开</button>
@@ -11167,13 +11172,8 @@
         rebuildHeadlightVolume();
       }
 
-      var lampRecs = { strip: [], low: [], brake: [], turnL: [], turnR: [], misc: [] };
-      // v2.2.4-beta2：登记每个灯组的 mesh（按组），用于转向灯「熄灭即隐藏」。
-      //   原因：GLB 里 LGT_TURN_FRONT__indicator_l/_r 与 LGT_FRONT_STRIP__indicator_lf/_rf 是同一块
-      //   前灯片的两层几何（160 面 / 包围盒重合到 1~2mm），呈共面叠放。转向灯熄灭时只把
-      //   emissiveIntensity 归零，该层仍是不透明暗色面，深度比较里会随机压过白色 LED 层，
-      //   于是两侧灯块出现「只亮上半、下半发黑」的遮挡（实车截图已确认）。改为熄灭时 visible=false。
-      var lampMeshes = { strip: [], low: [], brake: [], turnL: [], turnR: [], misc: [] };
+      var lampRecs = { frontCenter: [], frontLeft: [], frontRight: [], rearStrip: [], low: [], lowPodMisc: [], brake: [], turnL: [], turnR: [], reverse: [], misc: [] };
+      var lampMeshes = { frontCenter: [], frontLeft: [], frontRight: [], rearStrip: [], low: [], lowPodMisc: [], brake: [], turnL: [], turnR: [], reverse: [], misc: [] };
       // v2.1.7：非 LGT_ 前缀但属于灯具的自发光材质（"全亮"时一并点亮，与真实车辆灯光同步）
       var MISC_LAMP_MATS = ['P7 | White front LED', 'P7 | t_light_d', 'P7 | taillightsp1'];
       var lampReady = false;
@@ -11492,12 +11492,77 @@
         console.log('[LAMPFX] ui ready gain=' + lampGain.toFixed(2) +
           ' vol=' + volIntensity.toFixed(2) + '/' + volLen.toFixed(1) + 'm/' + volAngle.toFixed(0) + 'deg/' + volTilt.toFixed(1) + 'deg');
       }
-      var TURN_BLINK_MS = 420;
+      var TURN_BLINK_MS = 520;
+      var TURN_SABER_HOLD_MS = 1150;
       var turnBlinkOn = false;
       var turnBlinkTimer = null;
+      var DARK_UNLIT_HEX = 0x161a20;
+      // 运行时把连续前贯穿光剑 LGT_FRONT_STRIP__tlightd_bodyshell 按 |x|=0.453 切分为左/中/右三段
+      function splitFrontBodySaberMesh(root) {
+        if (!root || typeof THREE === 'undefined') return;
+        var targets = [];
+        root.traverse(function (o) {
+          if (!o.isMesh || !o.geometry || !o.parent) return;
+          if (o.name === 'LGT_FRONT_STRIP__tlightd_bodyshell' && !(o.userData && o.userData.__p7SaberSplit)) {
+            targets.push(o);
+          }
+        });
+        for (var ti = 0; ti < targets.length; ti++) {
+          var o = targets[ti];
+          var geo = o.geometry;
+          var pos = geo.attributes && geo.attributes.position;
+          if (!pos || pos.count < 3) continue;
+          var idxAttr = geo.index;
+          var triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(pos.count / 3);
+          var idxL = [], idxM = [], idxR = [];
+          for (var f = 0; f < triCount; f++) {
+            var a = idxAttr ? idxAttr.getX(f * 3) : (f * 3);
+            var b = idxAttr ? idxAttr.getX(f * 3 + 1) : (f * 3 + 1);
+            var c = idxAttr ? idxAttr.getX(f * 3 + 2) : (f * 3 + 2);
+            var cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
+            if (cx < -0.453) { idxL.push(a, b, c); }
+            else if (cx > 0.453) { idxR.push(a, b, c); }
+            else { idxM.push(a, b, c); }
+          }
+          if (!idxL.length || !idxM.length || !idxR.length) continue;
+          var parts = [
+            { suffix: '__l', idx: idxL },
+            { suffix: '__mid', idx: idxM },
+            { suffix: '__r', idx: idxR }
+          ];
+          for (var pi = 0; pi < parts.length; pi++) {
+            var pt = parts[pi];
+            var ng = new THREE.BufferGeometry();
+            for (var ak in geo.attributes) {
+              if (geo.attributes.hasOwnProperty(ak)) ng.setAttribute(ak, geo.attributes[ak]);
+            }
+            ng.setIndex(pt.idx);
+            var nm = new THREE.Mesh(ng, o.material);
+            nm.name = o.name + pt.suffix;
+            nm.position.copy(o.position);
+            nm.rotation.copy(o.rotation);
+            nm.scale.copy(o.scale);
+            nm.castShadow = o.castShadow;
+            nm.receiveShadow = o.receiveShadow;
+            nm.renderOrder = o.renderOrder;
+            nm.frustumCulled = o.frustumCulled;
+            nm.userData = { __p7SaberSplit: true };
+            o.parent.add(nm);
+          }
+          o.userData.__p7SaberSplit = true;
+          o.userData.camIgnore = true;
+          o.visible = false;
+          o.parent.remove(o);
+          console.log('[LAMP] split front saber tris L=' + (idxL.length / 3) + ' M=' + (idxM.length / 3) + ' R=' + (idxR.length / 3));
+        }
+      }
       function lampGroupOf(nodeName) {
         var n = nodeName || '';
-        if (n.indexOf('LGT_FRONT_STRIP__') === 0 || n.indexOf('LGT_REAR_STRIP__') === 0) return 'strip';
+        if (n === 'LGT_FRONT_STRIP__tlightd_bumper_f') return 'low';
+        if (n === 'LGT_FRONT_STRIP__indicator_lf' || n === 'LGT_FRONT_STRIP__tlightd_bodyshell__l') return 'frontLeft';
+        if (n === 'LGT_FRONT_STRIP__indicator_rf' || n === 'LGT_FRONT_STRIP__tlightd_bodyshell__r') return 'frontRight';
+        if (n.indexOf('LGT_FRONT_STRIP__') === 0) return 'frontCenter';
+        if (n.indexOf('LGT_REAR_STRIP__') === 0) return 'rearStrip';
         if (n.indexOf('LGT_HEADLOW__') === 0) return 'low';
         if (n.indexOf('LGT_BRAKE_') === 0) return 'brake';
         if (n.indexOf('LGT_TURN_') === 0) {
@@ -11506,6 +11571,7 @@
           if (/(_lr|_l)$/.test(base)) return 'turnL';
           if (/(_rr|_r)$/.test(base)) return 'turnR';
         }
+        if (n.indexOf('reversinglight_') === 0) return 'reverse';
         return null;
       }
       function collectLampMats(root, matMap) {
@@ -11519,24 +11585,61 @@
             var mn = src.name || '';
             var g = lampGroupOf(o.name);
             if (!g) {
-              // v2.1.7：非 LGT_ 命名的灯具材质（前 LED / 灯组贴图）归入 misc 组
-              if (MISC_LAMP_MATS.indexOf(mn) >= 0) g = 'misc';
-              else continue;
-            } else if (mn.indexOf('LGT') !== 0) continue;
+              if (MISC_LAMP_MATS.indexOf(mn) >= 0) {
+                var isBodyFrontSaberBase = (mn === 'P7 | t_light_d')
+                  && ((o.name && o.name.indexOf('bodyshell_mesh') === 0)
+                      || (o.parent && o.parent.name === 'bodyshell_mesh'));
+                if (isBodyFrontSaberBase) {
+                  // bodyshell_mesh 底层自带重复 P7 | t_light_d 自发光贴图；克隆归零且排除出 Bloom，消除转向时白光透出
+                  var sKey = 'bodySaberSilenced|' + src.uuid;
+                  var sRec = matMap[sKey];
+                  if (!sRec) {
+                    var sMat = (typeof src.clone === 'function') ? src.clone() : src;
+                    sMat.emissiveIntensity = 0;
+                    sRec = matMap[sKey] = { mat: sMat };
+                  }
+                  if (Array.isArray(o.material)) o.material[i] = sRec.mat;
+                  else o.material = sRec.mat;
+                  continue;
+                }
+                var isFrontBumperPod = (mn === 'P7 | t_light_d')
+                  && ((o.name && o.name.indexOf('bumper_f_mesh') === 0)
+                      || (o.parent && o.parent.name === 'bumper_f_mesh'));
+                g = isFrontBumperPod ? 'lowPodMisc' : 'misc';
+              } else continue;
+            } else if (g !== 'reverse' && mn.indexOf('LGT') !== 0) {
+              continue;
+            }
             var key = g + '|' + src.uuid;
             var rec = matMap[key];
             if (!rec) {
-              // 每个（灯组 + 原材质）克隆一份，主模型与倒影共用同一克隆，避免左右/前后互相串色
               var mat = (typeof src.clone === 'function') ? src.clone() : src;
               var base = (mat.emissiveIntensity === undefined || mat.emissiveIntensity === null) ? 1 : mat.emissiveIntensity;
-              rec = matMap[key] = { mat: mat, base: base, glow: [] };
+              if (mn === 'LGT_TURN_FRONT_AMBER_ON') {
+                // 统一转向灯为纯正黄色：前转向灯无熏黑罩且面积大，降强度至 8.5 防止 Bloom 过曝发白/泛绿
+                base = 8.5;
+                if (mat.emissive && typeof mat.emissive.setRGB === 'function') {
+                  mat.emissive.setRGB(1.0, 0.48, 0.008);
+                }
+              } else if (mn === 'LGT_TURN_MIRROR_AMBER_ON') {
+                // 后视镜外侧有 40% 熏黑玻璃罩(zcccglass50)，提高强度与绿通道补偿，避免偏暗偏橙
+                base = 12.0;
+                if (mat.emissive && typeof mat.emissive.setRGB === 'function') {
+                  mat.emissive.setRGB(1.0, 0.58, 0.008);
+                }
+              } else if (mn === 'LGT_TURN_REAR_AMBER_ON') {
+                base = 9.0;
+                if (mat.emissive && typeof mat.emissive.setRGB === 'function') {
+                  mat.emissive.setRGB(1.0, 0.50, 0.008);
+                }
+              }
+              var baseColor = (mat.color && typeof mat.color.clone === 'function') ? mat.color.clone() : null;
+              rec = matMap[key] = { mat: mat, base: base, baseColor: baseColor, glow: [] };
               lampRecs[g].push(rec);
             }
-            if (i === 0) o.material = rec.mat;
-            else o.material[i] = rec.mat;
-            // beta16：登记灯体 mesh，Bloom 后处理按 CAR_LAMP_LAYER 只采样这些对象
+            if (Array.isArray(o.material)) o.material[i] = rec.mat;
+            else o.material = rec.mat;
             registerLampEmitMesh(o, g, root);
-            // v2.2.4-beta2：按组登记 mesh（去重），供转向灯熄灭时隐藏
             var gmL = lampMeshes[g];
             if (gmL && gmL.indexOf(o) < 0) gmL.push(o);
           }
@@ -11545,32 +11648,82 @@
       function setLampGroup(g, on) {
         var arr = lampRecs[g];
         if (!arr) return;
-        // v2.2.3-beta11：近光灯组亮灭同步驱动前照体积光锥
         if (g === 'low') setHeadlightVolume(on);
-        // beta16：光晕交给 Bloom 后处理（灯体图层采样），这里只负责发光强度
+        var darkenDiffuse = (g === 'frontCenter' || g === 'frontLeft' || g === 'frontRight' || g === 'low');
         for (var i = 0; i < arr.length; i++) {
           var rec = arr[i];
           if (!rec || !rec.mat) continue;
           rec.mat.emissiveIntensity = on ? rec.base * lampGain : 0;
+          if (darkenDiffuse && rec.baseColor && rec.mat.color) {
+            if (on) rec.mat.color.copy(rec.baseColor);
+            else rec.mat.color.setHex(DARK_UNLIT_HEX);
+          }
         }
-        // v2.2.4-beta2：转向灯组（前/后/后视镜）熄灭时整块隐藏。
-        //   这些灯片与常亮的白光 LED 层（LGT_FRONT_STRIP__indicator_lf/_rf）几乎完全共面，
-        //   熄灯后残留的暗色面会压过白灯块 → 前贯穿灯两侧「只亮上半、下半发黑」。
-        //   转向灯本体不亮时车辆上本就不该看到这块形状，隐藏既治遮挡也省 draw call。
+        // 转向灯与前灯两侧白色覆层 indicator_lf/_rf 熄灭时整块隐藏，消除共面 z-fighting 与白光透出
         if (g === 'turnL' || g === 'turnR') {
           var ms = lampMeshes[g] || [];
           for (var k = 0; k < ms.length; k++) {
             if (ms[k]) ms[k].visible = !!on;
           }
+        } else if (g === 'frontLeft' || g === 'frontRight') {
+          var fms = lampMeshes[g] || [];
+          for (var fk = 0; fk < fms.length; fk++) {
+            var fm = fms[fk];
+            if (!fm) continue;
+            if (fm.name === 'LGT_FRONT_STRIP__indicator_lf' || fm.name === 'LGT_FRONT_STRIP__indicator_rf') {
+              fm.visible = !!on;
+            }
+          }
+        }
+      }
+      var turnPulseTracker = {
+        lastRawL: false,
+        lastRawR: false,
+        lastEdgeAt: 0,
+        lastOnAt: 0,
+        lastOffAt: 0,
+        lastActiveLAt: 0,
+        lastActiveRAt: 0,
+        saberHoldTimer: null,
+        directMode: false,
+        directActiveAt: 0,
+        lastHazard: false,
+        pulseCount: 0,
+        pulseSide: '',
+        lastTurnMask: 0
+      };
+      function clearTurnSaberHold() {
+        turnPulseTracker.lastActiveLAt = 0;
+        turnPulseTracker.lastActiveRAt = 0;
+        if (turnPulseTracker.saberHoldTimer) {
+          clearTimeout(turnPulseTracker.saberHoldTimer);
+          turnPulseTracker.saberHoldTimer = null;
         }
       }
       function applyTurnLamps() {
-        setLampGroup('turnL', lastLampKey ? lastLampKey.charAt(3) === '1' && turnBlinkOn : false);
-        setLampGroup('turnR', lastLampKey ? lastLampKey.charAt(4) === '1' && turnBlinkOn : false);
+        var reqL = !!(lastLampKey && lastLampKey.charAt(6) === '1');
+        var reqR = !!(lastLampKey && lastLampKey.charAt(7) === '1');
+        var showL = false, showR = false;
+        if (turnPulseTracker.directMode) {
+          showL = reqL;
+          showR = reqR;
+        } else {
+          showL = reqL && turnBlinkOn;
+          showR = reqR && turnBlinkOn;
+        }
+        setLampGroup('turnL', showL);
+        setLampGroup('turnR', showR);
       }
-      function ensureTurnBlinkTimer(turning) {
+      function ensureTurnBlinkTimer(turning, startOn) {
+        if (turnPulseTracker.directMode) {
+          if (turnBlinkTimer) {
+            clearInterval(turnBlinkTimer);
+            turnBlinkTimer = null;
+          }
+          return;
+        }
         if (turning && !turnBlinkTimer) {
-          turnBlinkOn = false;
+          turnBlinkOn = (startOn === undefined) ? true : !!startOn;
           turnBlinkTimer = setInterval(function () {
             turnBlinkOn = !turnBlinkOn;
             applyTurnLamps();
@@ -11588,109 +11741,96 @@
         var n = Number(v);
         return isFinite(n) ? n : null;
       }
+      function setAllLampGroups(on) {
+        var groups = ['frontCenter', 'frontLeft', 'frontRight', 'rearStrip', 'low', 'lowPodMisc', 'brake', 'turnL', 'turnR', 'reverse', 'misc'];
+        for (var i = 0; i < groups.length; i++) setLampGroup(groups[i], on);
+      }
       // v2.1.7：灯控三态应用（全亮 / 全灭 / 随车）
       function applyLampMode(mode) {
-        // 双网格贴图基态（light_off / light_on）先同步，灯组自发光随后
-        if (typeof window.__lampMeshSync === 'function') window.__lampMeshSync(mode !== 'off');
+        if (typeof window.__lampMeshSync === 'function') window.__lampMeshSync(mode === 'on');
         if (!lampReady) return;
         if (mode === 'off') {
+          clearTurnSaberHold();
           ensureTurnBlinkTimer(false);
-          setLampGroup('strip', false);
-          setLampGroup('low', false);
-          setLampGroup('brake', false);
-          setLampGroup('turnL', false);
-          setLampGroup('turnR', false);
-          setLampGroup('misc', false);
+          setAllLampGroups(false);
           lastLampKey = null;
         } else if (mode === 'on') {
-          // 全亮：灯组常亮（转向灯不闪烁，与"所有灯光显示"语义一致）
+          clearTurnSaberHold();
           ensureTurnBlinkTimer(false);
-          setLampGroup('strip', true);
-          setLampGroup('low', true);
-          setLampGroup('brake', true);
-          setLampGroup('turnL', true);
-          setLampGroup('turnR', true);
-          setLampGroup('misc', true);
+          setAllLampGroups(true);
           lastLampKey = null;
         } else {
-          // 随车：灯组交给 syncLamps() 按 ADB 快照实时驱动；misc（灯组内 LED）随车灯常亮
           lastLampKey = null;
-          setLampGroup('misc', true);
           syncLamps();
         }
       }
-      // v2.3-beta10：前贯穿灯左右补光件兜底绑定
-      //   p7mod_wheels261117.glb 在独立根节点 P7_Model.001 下新增左右补光件
-      //   LGT_FRONT_STRIP__indicator_lf / _rf（材质 LGT_FRONT_STRIP_WFLED_ON，emissiveStrength=8）。
-      //   正常路径下 collectLampMats 已按 LGT_FRONT_STRIP__ 前缀归入 strip 组；本函数再兜底扫描一次：
-      //   凡名称以 LGT_FRONT_STRIP__ 开头但材质尚未登记进 strip 组的网格，一律补登记，
-      //   保证「开前贯穿灯」时左右补光件与主体灯带同亮同灭（含亮度倍率与光晕）。
       function bindStripSupplementLamps(root) {
         if (!root || !lampRecs) return 0;
         var bound = 0, names = [];
         root.traverse(function (o) {
           if (!o.isMesh || !o.name) return;
           if (o.name.indexOf('LGT_FRONT_STRIP__') !== 0) return;
+          var g = lampGroupOf(o.name) || 'frontCenter';
           names.push(o.name);
           var arr = Array.isArray(o.material) ? o.material : [o.material];
           for (var i = 0; i < arr.length; i++) {
             var mat = arr[i];
             if (!mat) continue;
             var found = false;
-            for (var k = 0; k < lampRecs.strip.length; k++) {
-              if (lampRecs.strip[k] && lampRecs.strip[k].mat === mat) { found = true; break; }
+            for (var k = 0; k < lampRecs[g].length; k++) {
+              if (lampRecs[g][k] && lampRecs[g][k].mat === mat) { found = true; break; }
             }
-            if (found) continue;
-            var base = (mat.emissiveIntensity === undefined || mat.emissiveIntensity === null) ? 1 : mat.emissiveIntensity;
-            lampRecs.strip.push({ mat: mat, base: base, glow: [] });
-            registerLampEmitMesh(o, 'strip', root);
-            bound++;
+            if (!found) {
+              var base = (mat.emissiveIntensity === undefined || mat.emissiveIntensity === null) ? 1 : mat.emissiveIntensity;
+              var baseColor = (mat.color && typeof mat.color.clone === 'function') ? mat.color.clone() : null;
+              lampRecs[g].push({ mat: mat, base: base, baseColor: baseColor, glow: [] });
+              bound++;
+            }
+            registerLampEmitMesh(o, g, root);
+            if (lampMeshes[g] && lampMeshes[g].indexOf(o) < 0) lampMeshes[g].push(o);
           }
         });
         if (root === model) console.log('[LAMP] stripMeshNames=' + names.join(',') + ' supplementBound=' + bound);
         return bound;
       }
-      // 模型就绪后初始化：收集灯材质（主模型 + 倒影），并按记忆的灯控模式置初始态
+      // 模型就绪后初始化：切分前光剑、收集灯材质（主模型 + 倒影），默认前灯组 0 全灭
       function initLamps() {
-        lampRecs = { strip: [], low: [], brake: [], turnL: [], turnR: [], misc: [] };
+        splitFrontBodySaberMesh(model);
+        splitFrontBodySaberMesh(reflection);
+        lampRecs = { frontCenter: [], frontLeft: [], frontRight: [], rearStrip: [], low: [], lowPodMisc: [], brake: [], turnL: [], turnR: [], reverse: [], misc: [] };
+        lampMeshes = { frontCenter: [], frontLeft: [], frontRight: [], rearStrip: [], low: [], lowPodMisc: [], brake: [], turnL: [], turnR: [], reverse: [], misc: [] };
         lampEmitMeshes = [];
         var matMap = {};
         collectLampMats(model, matMap);
         collectLampMats(reflection, matMap);
-        // v2.3-beta10：确保前贯穿灯左右补光件（P7_Model.001 下 indicator_lf/_rf）并入 strip 组
         bindStripSupplementLamps(model);
         bindStripSupplementLamps(reflection);
-        lampReady = (lampRecs.turnL.length + lampRecs.turnR.length + lampRecs.strip.length + lampRecs.low.length +
-          lampRecs.brake.length + lampRecs.misc.length) > 0;
+        lampReady = (lampRecs.frontCenter.length + lampRecs.frontLeft.length + lampRecs.frontRight.length +
+          lampRecs.rearStrip.length + lampRecs.turnL.length + lampRecs.turnR.length +
+          lampRecs.low.length + lampRecs.brake.length + lampRecs.reverse.length + lampRecs.misc.length) > 0;
         lastLampKey = null;
+        clearTurnSaberHold();
         ensureTurnBlinkTimer(false);
         if (lampMode === 'off' || lampMode === 'on') {
           applyLampMode(lampMode);
         } else {
-          // 随车：首帧无 ADB 数据时先按日行灯观感（贯穿灯亮、其余灭），随后由 syncLamps 接管
-          setLampGroup('strip', true);
-          setLampGroup('low', false);
-          setLampGroup('brake', false);
-          setLampGroup('misc', true);
+          setAllLampGroups(false);
           syncLamps();
         }
-        // 场景切换（白天/夜晚/场景4）不再擅自改动车灯，统一以用户选择的模式为准
         carLightApply = function (on) { applyLampMode(lampMode); };
-        // beta16：把灯体 mesh 挂到独立图层，供 Bloom 后处理选择性采样
         applyLampEmitLayers();
-        // v2.2.3-beta13: all setLampGroup() calls run BEFORE the glow sprites exist, so every new sprite
-        //   is born visible=false / opacity=0 and nothing ever refreshes it -> lamp lit but zero halo.
-        //   Replay the current lamp state right after building the clusters.
         try { lastLampKey = null; applyLampMode(lampMode); } catch (e2) { console.warn('[LAMP] replay failed', e2); }
-        // v2.3：按灯组空间簇生成贴合发光组件的光晕
-        console.log('[LAMP] init ready=' + lampReady + ' mode=' + lampMode + ' strip=' + lampRecs.strip.length + ' low=' + lampRecs.low.length +
-          ' brake=' + lampRecs.brake.length + ' turnL=' + lampRecs.turnL.length + ' turnR=' + lampRecs.turnR.length + ' misc=' + lampRecs.misc.length);
+        console.log('[LAMP] init ready=' + lampReady + ' mode=' + lampMode +
+          ' fC=' + lampRecs.frontCenter.length + ' fL=' + lampRecs.frontLeft.length + ' fR=' + lampRecs.frontRight.length +
+          ' rear=' + lampRecs.rearStrip.length + ' low=' + lampRecs.low.length + ' lowPod=' + lampRecs.lowPodMisc.length +
+          ' brake=' + lampRecs.brake.length + ' turnL=' + lampRecs.turnL.length + ' turnR=' + lampRecs.turnR.length +
+          ' rev=' + lampRecs.reverse.length + ' misc=' + lampRecs.misc.length);
       }
       // 每轮 ADB 快照（500ms）同步一次车灯状态；无数据(null) 的项保持现状，避免误灭灯
       function syncLamps() {
         try {
           if (!lampReady) return;
-          if (lampMode !== 'auto') return; // v2.1.7：仅「随车灯光」模式下由车况驱动
+          if (lampMode !== 'auto') return;
           var s = window.__adbSnapshot;
           if (!s) return;
           var lowBeam = numOrNull(s.lowBeam);
@@ -11700,24 +11840,149 @@
           var brkSig = numOrNull(s.brakeSig);
           var lt = numOrNull(s.lturn);
           var rt = numOrNull(s.rturn);
-          // 贯穿灯（前后）：前灯组模式 ≥1（位置灯/近光档）或近光开或雾灯开
-          var strip = (frontGroup !== null && frontGroup >= 1) || (lowBeam !== null && lowBeam > 0) || (fog !== null && fog > 0);
-          var low = (lowBeam !== null && lowBeam > 0);
+          var frontSaber, rearSaber, low;
+          if (frontGroup !== null) {
+            // 小鹏 P7 前灯组模式：
+            //   0 = 关闭所有灯（含前光剑和后光剑）
+            //   1 = 仅亮前/后光剑，关近光
+            //   2 = 前/后光剑 + 近光灯全亮
+            //   3 = 自动大灯（近光关 → 仅光剑；近光开 → 光剑 + 近光）
+            if (frontGroup === 0) {
+              frontSaber = false;
+              rearSaber = false;
+              low = false;
+            } else if (frontGroup === 1) {
+              frontSaber = true;
+              rearSaber = true;
+              low = false;
+            } else if (frontGroup === 2) {
+              frontSaber = true;
+              rearSaber = true;
+              low = true;
+            } else {
+              frontSaber = true;
+              rearSaber = true;
+              low = (lowBeam !== null && lowBeam > 0);
+            }
+          } else {
+            low = (lowBeam !== null && lowBeam > 0);
+            frontSaber = low || (fog !== null && fog > 0);
+            rearSaber = frontSaber;
+          }
           var brake = (brkPedal !== null && brkPedal > 0) || (brkSig !== null && brkSig > 0);
-          var tl = (lt !== null && lt > 0);
-          var tr = (rt !== null && rt > 0);
-          var key = (strip ? '1' : '0') + (low ? '1' : '0') + (brake ? '1' : '0') + (tl ? '1' : '0') + (tr ? '1' : '0');
-          if (key === lastLampKey) return;
+          var rawL = (lt !== null && lt > 0);
+          var rawR = (rt !== null && rt > 0);
+          var hazRaw = numOrNull(s.hazard);
+          var haz = (hazRaw !== null && hazRaw > 0) || (rawL && rawR);
+          var tl = haz || rawL;
+          var tr = haz || rawR;
+          var nowMs = Date.now();
+          if (tl) turnPulseTracker.lastActiveLAt = nowMs;
+          if (tr) turnPulseTracker.lastActiveRAt = nowMs;
+          if (!haz && rawL && !rawR) turnPulseTracker.lastActiveRAt = 0;
+          else if (!haz && rawR && !rawL) turnPulseTracker.lastActiveLAt = 0;
+          var holdL = !!(turnPulseTracker.lastActiveLAt > 0 && (nowMs - turnPulseTracker.lastActiveLAt < TURN_SABER_HOLD_MS));
+          var holdR = !!(turnPulseTracker.lastActiveRAt > 0 && (nowMs - turnPulseTracker.lastActiveRAt < TURN_SABER_HOLD_MS));
+          if (!tl && !holdL) turnPulseTracker.lastActiveLAt = 0;
+          if (!tr && !holdR) turnPulseTracker.lastActiveRAt = 0;
+          if ((!tl && holdL) || (!tr && holdR)) {
+            var remL = (!tl && holdL) ? Math.max(0, TURN_SABER_HOLD_MS - (nowMs - turnPulseTracker.lastActiveLAt)) : 0;
+            var remR = (!tr && holdR) ? Math.max(0, TURN_SABER_HOLD_MS - (nowMs - turnPulseTracker.lastActiveRAt)) : 0;
+            var remWait = Math.max(remL, remR);
+            if (turnPulseTracker.saberHoldTimer) clearTimeout(turnPulseTracker.saberHoldTimer);
+            turnPulseTracker.saberHoldTimer = setTimeout(function () {
+              turnPulseTracker.saberHoldTimer = null;
+              syncLamps();
+            }, remWait + 35);
+          } else if (turnPulseTracker.saberHoldTimer) {
+            clearTimeout(turnPulseTracker.saberHoldTimer);
+            turnPulseTracker.saberHoldTimer = null;
+          }
+          var frontCenterOn = frontSaber;
+          var frontLeftOn = frontSaber && !(tl || holdL);
+          var frontRightOn = frontSaber && !(tr || holdR);
+          var rearStripOn = rearSaber;
+          var miscOn = frontSaber || rearSaber;
+          var revOn = !!(s.gear !== null && s.gear !== undefined && Number(s.gear) === 3);
+          var evFresh = !!(s.turnEvAt && (nowMs - Number(s.turnEvAt) < 1500));
+          var rawSide = (rawL && rawR) ? 'H' : (rawL ? 'L' : (rawR ? 'R' : ''));
+          var directTimedOutOn = false;
+          if (rawL !== turnPulseTracker.lastRawL || rawR !== turnPulseTracker.lastRawR) {
+            var gap = turnPulseTracker.lastEdgeAt ? (nowMs - turnPulseTracker.lastEdgeAt) : 0;
+            turnPulseTracker.lastEdgeAt = nowMs;
+            var samePulseSide = (rawSide === '')
+              || (turnPulseTracker.pulseSide === '')
+              || (rawSide === turnPulseTracker.pulseSide);
+            if (rawL || rawR) turnPulseTracker.lastOnAt = nowMs;
+            else turnPulseTracker.lastOffAt = nowMs;
+            if (evFresh && samePulseSide && gap >= 200 && gap <= 650) {
+              if (turnPulseTracker.pulseSide === '') {
+                turnPulseTracker.pulseSide = rawSide;
+                turnPulseTracker.pulseCount = 0;
+              } else {
+                if (rawSide !== '') turnPulseTracker.pulseSide = rawSide;
+                turnPulseTracker.pulseCount++;
+                if (turnPulseTracker.pulseCount >= 2) {
+                  turnPulseTracker.directMode = true;
+                  turnPulseTracker.directActiveAt = nowMs;
+                }
+              }
+            } else {
+              turnPulseTracker.pulseCount = 0;
+              turnPulseTracker.pulseSide = rawSide;
+              if (gap > 650) turnPulseTracker.directMode = false;
+            }
+            turnPulseTracker.lastRawL = rawL;
+            turnPulseTracker.lastRawR = rawR;
+          }
+          if (turnPulseTracker.directMode) {
+            if (!rawL && !rawR && turnPulseTracker.lastOffAt && (nowMs - turnPulseTracker.lastOffAt > 1100)) {
+              turnPulseTracker.directMode = false;
+              turnPulseTracker.pulseCount = 0;
+              turnPulseTracker.pulseSide = '';
+            } else if ((rawL || rawR) && turnPulseTracker.lastOnAt && (nowMs - turnPulseTracker.lastOnAt > TURN_BLINK_MS)) {
+              turnPulseTracker.directMode = false;
+              turnPulseTracker.pulseCount = 0;
+              turnPulseTracker.pulseSide = '';
+              directTimedOutOn = true;
+            }
+          }
+          var turnMask = (tl ? 1 : 0) | (tr ? 2 : 0);
+          var turnChanged = (turnMask !== 0 && turnMask !== turnPulseTracker.lastTurnMask);
+          var hazStarted = haz && !turnPulseTracker.lastHazard;
+          turnPulseTracker.lastHazard = haz;
+          turnPulseTracker.lastTurnMask = turnMask;
+          var key = (frontCenterOn ? '1' : '0') + (frontLeftOn ? '1' : '0') + (frontRightOn ? '1' : '0')
+            + (rearStripOn ? '1' : '0') + (low ? '1' : '0') + (brake ? '1' : '0')
+            + (tl ? '1' : '0') + (tr ? '1' : '0') + (haz ? '1' : '0') + (revOn ? '1' : '0')
+            + (turnPulseTracker.directMode ? 'D' : 'T');
+          if (key === lastLampKey && !hazStarted && !turnChanged && !directTimedOutOn) return;
           lastLampKey = key;
-          setLampGroup('strip', strip);
+          setLampGroup('frontCenter', frontCenterOn);
+          setLampGroup('frontLeft', frontLeftOn);
+          setLampGroup('frontRight', frontRightOn);
+          setLampGroup('rearStrip', rearStripOn);
           setLampGroup('low', low);
+          setLampGroup('lowPodMisc', low);
           setLampGroup('brake', brake);
-          ensureTurnBlinkTimer(tl || tr);
+          setLampGroup('reverse', revOn);
+          setLampGroup('misc', miscOn);
+          if (typeof window.__lampMeshSync === 'function') {
+            window.__lampMeshSync(frontSaber || rearSaber || low || brake || tl || tr);
+          }
+          if (!turnPulseTracker.directMode && (turnChanged || hazStarted || directTimedOutOn)) {
+            if (turnBlinkTimer) { clearInterval(turnBlinkTimer); turnBlinkTimer = null; }
+            ensureTurnBlinkTimer(tl || tr, !directTimedOutOn);
+          } else {
+            ensureTurnBlinkTimer(tl || tr);
+          }
           applyTurnLamps();
-          console.log('[LAMP] strip=' + (strip ? 1 : 0) + ' low=' + (low ? 1 : 0) + ' brake=' + (brake ? 1 : 0) +
-            ' turnL=' + (tl ? 1 : 0) + ' turnR=' + (tr ? 1 : 0) +
+          console.log('[LAMP] fC=' + (frontCenterOn ? 1 : 0) + ' fL=' + (frontLeftOn ? 1 : 0) + ' fR=' + (frontRightOn ? 1 : 0) +
+            ' rear=' + (rearStripOn ? 1 : 0) + ' low=' + (low ? 1 : 0) + ' brake=' + (brake ? 1 : 0) +
+            ' turnL=' + (tl ? 1 : 0) + ' turnR=' + (tr ? 1 : 0) + ' haz=' + (haz ? 1 : 0) + ' rev=' + (revOn ? 1 : 0) +
+            ' mode=' + (turnPulseTracker.directMode ? 'event' : 'timer') +
             ' raw[lowBeam=' + lowBeam + ' frontGroup=' + frontGroup + ' fog=' + fog + ' brk=' + brkPedal + '/' + brkSig +
-            ' L=' + lt + ' R=' + rt + ']');
+            ' L=' + lt + ' R=' + rt + ' H=' + hazRaw + ']');
         } catch (e) { /* 车灯同步失败不阻塞其它联动 */ }
       }
 
@@ -14917,6 +15182,50 @@
         return false;
       }
       window.__p7SyncClockTop = syncClockTopToRange;
+      var IMMERSIVE_SB_MEM_KEY = 'p7showImmersiveStatusBarV1';
+      var immersiveStatusBarOn = true;
+      function hasNativeImmersiveStatusBarBridge() {
+        return !!(window.AndroidAudioBridge && typeof window.AndroidAudioBridge.setImmersiveStatusBar === 'function');
+      }
+      function isStatusBarSwitchAvailable() {
+        if (typeof getScreenMode !== 'function') return true;
+        return getScreenMode() !== 'full';
+      }
+      function syncImmersiveStatusBarState(pushNative) {
+        var avail = isStatusBarSwitchAvailable();
+        var grpSb = document.getElementById('drawerStatusBarGroup');
+        if (grpSb) grpSb.style.display = avail ? '' : 'none';
+        var btnSb = document.getElementById('drawerImmersiveStatusBarBtn');
+        if (btnSb) {
+          btnSb.textContent = immersiveStatusBarOn ? '沉浸式状态栏：开' : '沉浸式状态栏：关';
+          btnSb.classList.toggle('on', !!immersiveStatusBarOn);
+        }
+        if (pushNative && hasNativeImmersiveStatusBarBridge()) {
+          try { window.AndroidAudioBridge.setImmersiveStatusBar(!!immersiveStatusBarOn); } catch (eSbNat) { }
+        }
+      }
+      (function initImmersiveStatusBar() {
+        try {
+          var savedSb = localStorage.getItem(IMMERSIVE_SB_MEM_KEY);
+          if (savedSb === '0') immersiveStatusBarOn = false;
+          else if (savedSb === '1') immersiveStatusBarOn = true;
+          else if (window.AndroidAudioBridge && typeof window.AndroidAudioBridge.isImmersiveStatusBar === 'function') {
+            immersiveStatusBarOn = !!window.AndroidAudioBridge.isImmersiveStatusBar();
+          }
+        } catch (eSbI) { }
+        syncImmersiveStatusBarState(true);
+        var btnSbEl = document.getElementById('drawerImmersiveStatusBarBtn');
+        if (btnSbEl) {
+          btnSbEl.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            immersiveStatusBarOn = !immersiveStatusBarOn;
+            try { localStorage.setItem(IMMERSIVE_SB_MEM_KEY, immersiveStatusBarOn ? '1' : '0'); } catch (eSbS) { }
+            syncImmersiveStatusBarState(true);
+            if (typeof resetTimer === 'function') resetTimer();
+            if (typeof showBtns === 'function') showBtns();
+          });
+        }
+      })();
       function applyStatusBarSafeArea() {
         var iw = window.innerWidth, ih = window.innerHeight;
         if (iw < 10 || ih < 10) return; // 切屏瞬间布局未更新，保持上次值
@@ -14947,6 +15256,7 @@
         // 顶栏/歌词等仍用 stdW 基准，不受影响；仅 --u(抽屉元素)按此口径写入。
         var uiW = (mode === 'full') ? iw : stdW;
         try { document.documentElement.style.setProperty('--u', (uiW / 100).toFixed(3) + 'px'); } catch (eU) { }
+        try { if (typeof syncImmersiveStatusBarState === 'function') syncImmersiveStatusBarState(false); } catch (eSbSync) { }
         var sbPx = 32; // 兜底：桥调用失败或返回 0 时取 32px（物理像素）
         try {
           if (window.AndroidAudioBridge && typeof window.AndroidAudioBridge.getStatusBarHeight === 'function') {
