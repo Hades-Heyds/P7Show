@@ -3015,6 +3015,90 @@
     color: rgba(255,255,255,0.88);
   }
 </style>
+<style id="carPlateStyles">
+  /* P7 SHOW 扩展：新能源号牌自定义 */
+  @font-face {
+    font-family: "P7ShowPlateFont";
+    src: url("fonts/RCG-NEV.otf") format("opentype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: block;
+  }
+  #carPlatePreviewWrap {
+    box-sizing: border-box;
+    padding: calc(var(--u) * 0.55);
+    border: 1px solid rgba(255,255,255,0.10);
+    border-radius: calc(var(--u) * 0.85);
+    background: rgba(0,0,0,0.24);
+  }
+  #carPlatePreview {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 24 / 7;
+    border-radius: calc(var(--u) * 0.32);
+    pointer-events: none;
+  }
+  #carPlateInputRow {
+    display: flex;
+    align-items: stretch;
+    gap: calc(var(--u) * 0.55);
+    margin-top: calc(var(--u) * 0.78);
+  }
+  #carPlateInput {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: calc(var(--u) * 0.72) calc(var(--u) * 0.72);
+    border: 1px solid rgba(255,255,255,0.25);
+    border-radius: calc(var(--u) * 0.82);
+    background: rgba(255,255,255,0.09);
+    color: #ffffff;
+    font-family: "Roboto","Noto Sans SC","Microsoft YaHei",sans-serif;
+    font-size: calc(var(--u) * 1.24);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: calc(var(--u) * 0.08);
+    outline: none;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  #carPlateInput:focus {
+    border-color: rgba(255,255,255,0.82);
+    background: rgba(255,255,255,0.14);
+  }
+  #carPlateInput::placeholder {
+    color: rgba(255,255,255,0.38);
+    font-weight: 400;
+    letter-spacing: 0;
+  }
+  #carPlateInputRow #carPlateResetBtn {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: calc(var(--u) * 4.2);
+    margin: 0;
+    padding: calc(var(--u) * 0.72) calc(var(--u) * 1.0);
+    font-size: calc(var(--u) * 1.02);
+    line-height: 1.25;
+  }
+  #carPlateHint {
+    margin-top: calc(var(--u) * 0.58);
+    color: rgba(255,255,255,0.55);
+    font-size: calc(var(--u) * 0.73);
+    line-height: 1.48;
+  }
+  #carPlateMsg {
+    min-height: calc(var(--u) * 1.12);
+    margin-top: calc(var(--u) * 0.32);
+    color: #9fefba;
+    font-size: calc(var(--u) * 0.78);
+    line-height: 1.4;
+    word-break: break-word;
+  }
+  #carPlateMsg.err { color: #ffb9ad; }
+</style>
+<link rel="stylesheet" href="horizon.css">
 </head>
 <body>
   <div id="container"></div>
@@ -3031,7 +3115,7 @@
              v2.3.0beta36：到达剩余里程不再挂在电量行（原「剩余 剩XXkm」字号不协调且与卡片重复），
              统一收进导航卡片底部小字「到达剩余 XX公里」；电量行只保留 电量% · 剩余续航 km。 -->
         <div id="rangeInfoRow">
-          <span id="rangeInfoBatt" aria-hidden="true"><svg viewBox="0 0 24 22" xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="11" r="9.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13.2 4.1 7.6 11.8h3.7l-0.9 6.1 5.7-7.9h-3.7z" fill="currentColor"/></svg></span>
+          <span id="rangeInfoBatt" aria-hidden="true"><svg viewBox="0 0 26 14" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="1.5" width="21" height="11" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="3.5" y="4" width="13" height="6" rx="1" fill="currentColor"/><rect x="23" y="4.5" width="2" height="5" rx="0.9" fill="currentColor"/></svg></span>
           <span id="rangeBattPct">--</span>
           <span class="rangeSep" id="rangeSepKm">·</span>
           <span id="rangeKm"><span id="rangeKmVal">--</span><span id="rangeKmUnit">km</span></span>
@@ -3039,8 +3123,11 @@
         <div id="rangeBar"><div id="rangeBarFill"></div></div>
       </div>
     </div>
-    <!-- v2.2.4：档位模块——只显示档位字母（车速已取消，raw 车速信号恒为状态量不可用） -->
-    <div id="gearSpeedWrap"><div id="gearSpeedRow"><span id="gearSpeedVal">P</span><span id="adasBadge" style="display:none"><span id="adasBadgeTxt">LCC</span></span></div></div>
+    <!-- 暮光版左上角圆角胶囊 PRND 档位（同步实车 VCU_CURRENT_GEARLEV） -->
+    <div id="gearSpeedWrap">
+      <div id="gears" aria-label="档位"><span data-g="P">P</span><span data-g="R">R</span><span data-g="N">N</span><span data-g="D">D</span></div>
+      <div id="gearSpeedRow"><span id="gearSpeedVal">P</span><span id="adasBadge" style="display:none"><svg id="adasBadgeIcon" viewBox="0 0 64 64" aria-hidden="true"><path d="M 12.6 51.1 A 28.0 28.0 0 1 1 51.4 51.1" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/><path d="M 13.4 25.4 C 21.4 21.4 42.6 21.4 50.6 25.4 C 52.4 26.3 53.0 27.8 52.8 30.6 C 52.6 32.7 51.4 33.8 49.4 33.9 L 45.4 34.0 C 43.6 34.1 42.6 35.2 42.1 37.1 L 41.2 40.0 C 40.7 41.6 39.4 42.4 37.6 42.4 L 26.4 42.4 C 24.6 42.4 23.3 41.6 22.8 40.0 L 21.9 37.1 C 21.4 35.2 20.4 34.1 18.6 34.0 L 14.6 33.9 C 12.6 33.8 11.4 32.7 11.2 30.6 C 11.0 27.8 11.6 26.3 13.4 25.4 Z" fill="currentColor"/></svg><span id="adasBadgeTxt">LCC</span></span></div>
+    </div>
   </div>
 
   <!-- beta42：屏幕右上角竖列快捷入口（上：设置 / 下：车辆状态），磨砂玻璃背板，按钮为正方形 7vh×7vh；
@@ -3180,11 +3267,13 @@
     </div>
   </div>
 
-  <!-- v1.65：充电信息模块（续航条下方）：充电功率 / 充电电压 / 充电电流；仅充电场景显示，无数据分别显示 --kW --V --A -->
+  <!-- 充电信息模块（左上角 SU7 风格：大号剩余续航 / 充电剩余与预计结束 / 电压电流功率累计 / 充电方式） -->
   <div id="chargeInfoModule" style="display:none;">
-    <div class="chargeInfoItem"><span class="chargeInfoLabel">功率</span><span id="chargePowerVal">--kW</span></div>
-    <div class="chargeInfoItem"><span class="chargeInfoLabel">电压</span><span id="chargeVoltVal">--V</span></div>
-    <div class="chargeInfoItem"><span class="chargeInfoLabel">电流</span><span id="chargeCurVal">--A</span></div>
+    <div class="chargeHeroRow"><span id="chargeRangeVal">--</span><span class="chargeHeroUnit">km</span></div>
+    <div class="chargeSubLine"><span id="chargeRemainTxt">充电剩余 --</span><span id="chargeEtaVal">预计 --:--</span></div>
+    <div class="chargeSubLine"><span>电压 <b id="chargeVoltVal">--V</b></span><span>电流 <b id="chargeCurVal">--A</b></span><span>功率 <b id="chargePowerVal">--kW</b></span></div>
+    <div class="chargeDivider"></div>
+    <div class="chargeTypeLabel" id="chargeTypeVal">直流充电</div>
   </div>
 
   <!-- beta21：右下方音乐播放控制卡片（磨砂玻璃底板；封面 + 歌名/歌手 + 进度条 + 上一首/播放暂停/下一首）
@@ -3578,6 +3667,18 @@
             </div>
           </div>
         </div>
+        <div class="drawerGroup" id="carPlateGroup">
+          <div class="drawerGroupTitle">新能源车牌</div>
+          <div id="carPlatePreviewWrap">
+            <canvas id="carPlatePreview" width="960" height="280" aria-label="新能源车牌预览"></canvas>
+          </div>
+          <div id="carPlateInputRow">
+            <input id="carPlateInput" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="done" placeholder="例如：浙AA88888" aria-label="小型新能源车牌号码" aria-describedby="carPlateHint carPlateMsg">
+            <button id="carPlateResetBtn" class="skyBtn" type="button">默认</button>
+          </div>
+          <div id="carPlateHint">小型新能源绿牌 · 8位：省份简称 + 城市字母 + 6位序号；序号第1位为现行号段字母，第2位可数字或字母，后4位必须数字。支持带“·”粘贴，合法即生效。</div>
+          <div id="carPlateMsg" role="status" aria-live="polite"></div>
+        </div>
       </div>
     </div>
     <!-- ===== beta17：界面元素页（歌词 / 频谱 / 光晕） ===== -->
@@ -3587,6 +3688,10 @@
         <div class="drawerPageTitle">界面元素</div>
       </div>
       <div id="uiPageBody">
+        <div class="drawerGroup">
+          <div class="drawerGroupTitle">音乐播放器</div>
+          <button id="drawerMusicPlayerBtn" class="skyBtn on" type="button">音乐播放器：开</button>
+        </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">频谱</div>
           <button id="drawerSpectrumBtn" class="skyBtn" type="button">频谱：开</button>
@@ -3601,6 +3706,7 @@
         </div>
         <div class="drawerGroup">
           <div class="drawerGroupTitle">歌词</div>
+          <button id="drawerLyricShowBtn" class="skyBtn on" type="button">歌词显示：开</button>
           <button id="drawerLyricFollowBtn" class="skyBtn" type="button">歌词跟随视角：开</button>
           <button id="drawerLyricFixedBtn" style="display:none" class="skyBtn" type="button">固定歌词：关</button>
           <button id="drawerLyricCamLockBtn" class="skyBtn" type="button">歌词锁定镜头：关</button>
@@ -3855,6 +3961,7 @@
   <script src="GLTFLoader.js"></script>
   <script src="OrbitControls.js"></script>
   <script src="RGBELoader.js"></script>
+  <script src="horizon.js"></script>
   <!-- v2.2.3-beta15：Bloom 后处理光晕（技文档方案A）依赖，加载顺序不可调换：
        Pass / ShaderPass / CopyShader / LuminosityHighPassShader 先于 EffectComposer 与 UnrealBloomPass -->
   <script src="CopyShader.js"></script>
@@ -3864,6 +3971,7 @@
   <script src="EffectComposer.js"></script>
   <script src="RenderPass.js"></script>
   <script src="UnrealBloomPass.js"></script>
+  <script src="carplate.js"></script>
   <script>
     (function () {
       'use strict';
@@ -3966,9 +4074,11 @@
 
       // ---------- 渲染器 / 场景 / 相机（按 gltf-viewer.donmccurdy.com 源码 Viewer.js 复刻） ----------
       var scene = new THREE.Scene();
+      if (!NATIVE && typeof initHorizon3D === 'function') initHorizon3D(scene);
       // B项：移除 scene.background（画布透明，歌词背景层从车模后透出）；环境光由 scene.environment 提供
 
-      var camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 1000); // viewer: new PerspectiveCamera(50, aspect, 0.01, 1000)
+      var camera = new THREE.PerspectiveCamera(50, window.innerWidth / Math.max(window.innerHeight, 1), 0.01, 1000); // viewer: new PerspectiveCamera(50, aspect, 0.01, 1000)
+      camera.position.set(3.2, 1.3, 3.4);
 
       var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); // B项：alpha 透明画布，歌词位于车模后
       renderer.setClearColor(0x000000, 0); // B项：完全透明，露出 body 深色背景
@@ -4577,6 +4687,7 @@
 
       // ---------- 控制器（旋转 + 缩放），限制仰角避免翻到车底 ----------
       var controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 0.725, 0);
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
       controls.enablePan = false;
@@ -4968,8 +5079,15 @@
       // 概念：充电模式=全局状态（P 档且充电中自动进入 / 设置页手动进入）；充电场景=充电模式下默认显示状态
       //      （CSS 青绿径向渐变背景 + 镜头正左侧，不加入 SKY_SCENES）；拖动镜头离开后 5 秒无镜头操作自动回归。
       var chargeModeOn = false;        // 充电模式全局状态（true=开启）
+      var chargeManualOn = false;      // 是否由用户手动开启充电预览（不因休眠唤醒自检被误退出）
       var chargeSceneActive = false;   // 当前是否处于充电场景（充电模式下默认显示状态）
       var chargeSuppressAuto = false;  // 手动关闭后本次充电会话禁止自动进入（重新插拔枪或再次手动开启才清除）
+      var CHARGE_ENTER_CONFIRM_MS = 1800; // 自动进入充电场景防抖确认窗口（防解锁唤醒瞬间脏帧/抖动误闪充电页）
+      var chargeConfirmSince = 0;
+      var chargeConfirmSnaps = 0;
+      var chargeConfirmLastTs = 0;
+      var lastFastTickWallTs = Date.now();
+      var lastHiddenWallTs = 0;
       var chargeLeaveTs = 0;           // 离开充电场景的时间戳（仅镜头操作重置，5 秒无操作自动回归）
       var preChargeSkyKey = null;      // 进入充电模式前的普通场景 key（退出时恢复）
       var chargeSkyBackup = null;      // 最近一次进入充电场景时的普通场景 key（离开时恢复）
@@ -5309,10 +5427,12 @@
       // reflDark：倒影线性暗化系数（倒影色 = 水面基础色 × reflDark，MeshBasicMaterial 线性色 gamma 后提亮约 2 倍）。
       // twilight 地面偏亮 → 0.45 显示约 50,80,100 深于地面且可辨识；night 地面暗（gain 0.15）→ 0.02 显示约 21,24,26 才能深于地面。
       var SKY_SCENES = [
-        { key: 'daylight', label: 'daylight', btnLabel: 'daylight', file: 'background/daylight_2k.hdr', shadow: 0x262c33, gain: 0.8, reflDark: 0.4, reflGain: 0.95 }, // daylight：正午场景 v44 降亮 20%（数据层 IBL/背景整体乘 0.8，缓解车身颜色过亮失真）
-        { key: 'twilight', label: 'twilight', btnLabel: 'twilight', file: 'background/dusk_2k.hdr', shadow: 0x161a1e, gain: 0.455, reflDark: 0.45, reflGain: 1.05 }, // twilight：暗化地面（v1.39 再降30%：0.65*0.7=0.455）
-        { key: 'night',   label: 'night', btnLabel: 'night', file: 'background/qwantani_moon_noon_puresky_2k.hdr', shadow: 0x262c33, gain: 0.15, reflDark: 0.02, reflGain: 1.15 } // night：偏亮灰蓝
+        { key: 'morning',  label: '清晨', btnLabel: '清晨', file: 'background/daylight_2k.hdr', shadow: 0x262c33, gain: 0.56, reflDark: 0.4, reflGain: 0.95 },
+        { key: 'daylight', label: '正午', btnLabel: '正午', file: 'background/daylight_2k.hdr', shadow: 0x262c33, gain: 0.82, reflDark: 0.4, reflGain: 0.95 },
+        { key: 'twilight', label: '傍晚', btnLabel: '傍晚', file: 'background/dusk_2k.hdr',     shadow: 0x161a1e, gain: 0.44, reflDark: 0.45, reflGain: 1.05 },
+        { key: 'night',    label: '夜晚', btnLabel: '夜晚', file: 'background/qwantani_moon_noon_puresky_2k.hdr', shadow: 0x262c33, gain: 0.32, reflDark: 0.02, reflGain: 1.15 }
       ];
+      var TWILIGHT_EXPOSURE = { morning: 1.15, daylight: 1.30, twilight: 1.05, night: 1.15 };
       // 场景4（night2）：源 HDR 基底亮度均值≈0.0036（约为其他场景的 1/90~1/300），默认 ACES 输出近纯黑。
       // 在数据层把 HDR 亮度乘 NIGHT2_GAIN（toneMappingExposure 与其他场景保持一致 0.95），
       // 让背景呈“暗夜可见天空/地面”观感；数值可调，越大越亮。
@@ -5453,8 +5573,9 @@
         if (!b) return;
         // v1.64：不再在此移除 charge-scene（v1.63 加的兜底导致进入充电场景后被异步加载/场景切换误删 CSS 青绿背景）；
         //        charge-scene 仅在真正离开充电场景的 restoreNormalScene 中移除
-        b.classList.remove('sky-daylight', 'sky-twilight', 'sky-night');
+        b.classList.remove('sky-morning', 'sky-daylight', 'sky-twilight', 'sky-night');
         if (key) b.classList.add('sky-' + key);
+        if (typeof paintHorizon === 'function') paintHorizon(key || 'night');
       }
 
       /* ---------- beta6：可旋转天空球（GPS 朝向只转天空，车模/地面保持基准） ---------- */
@@ -5550,48 +5671,245 @@
         window.__p7SkyMesh = null;
       }
 
-      function applyEXRScene(key) {
-        setBodySkyClass(key); // v1.39：应用场景时同步 body class
-        // v2.4：曝光按场景独立（daylight 0.72 / twilight 0.40 / night 1.25）
-        if (renderer) {
-          var _exK = (typeof SCENE_DEF !== 'undefined' && SCENE_DEF[key] && SCENE_DEF[key].exposure !== undefined) ? SCENE_DEF[key].exposure : 0.95;
-          renderer.toneMappingExposure = _exK;
+      var skyLightTrans = null; // { t, dur, expFrom, expTo, key, env, bg, swapped, paintFrom, paintTo }
+      var PAINT_SKY_TUNES = {
+        dark: {
+          morning:  { env: 0.85, metalness: 0,    roughness: 0.30, spec: 0.30, clearcoat: 1, ccr: 0.02,  exposure: 1.15 },
+          daylight: { env: 0.75, metalness: 0,    roughness: 0.30, spec: 0.30, clearcoat: 1, ccr: 0.02,  exposure: 1.30 },
+          twilight: { env: 0.85, metalness: 0,    roughness: 0.30, spec: 0.45, clearcoat: 1, ccr: 0.03,  exposure: 1.06 },
+          night:    { env: 1.12, metalness: 0,    roughness: 0.24, spec: 0.20, clearcoat: 1, ccr: 0.012, exposure: 1.15 }
+        },
+        moonlight: {
+          morning:  { env: 0.60, metalness: 0.74, roughness: 0.20, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.16 },
+          daylight: { env: 1.00, metalness: 0.74, roughness: 0.12, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.30 },
+          twilight: { env: 0.85, metalness: 0.70, roughness: 0.10, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.20 },
+          night:    { env: 1.55, metalness: 0.58, roughness: 0.34, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.16 }
+        },
+        nebula: {
+          morning:  { env: 1.05, metalness: 0.32, roughness: 0,    spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.16 },
+          daylight: { env: 1.10, metalness: 0.32, roughness: 0.02, spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.10 },
+          twilight: { env: 0.85, metalness: 0,    roughness: 0,    spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.06 },
+          night:    { env: 1.00, metalness: 0,    roughness: 0,    spec: 1.00, clearcoat: 1, ccr: 0,     exposure: 1.40 }
         }
-        if (NATIVE) return; // v2.1：NATIVE 天空球由原生 Filament setSky 加载（IBL+skybox），Three.js 遗留背景/环境链路不再启用
+      };
+      var CHARGE_PAINT_TUNE = { env: 0.2, metalness: 0, roughness: 0.3, spec: 0.3, clearcoat: 0.75, ccr: 0.02, exposure: 0.72 };
+      var activeWeatherKind = 'clear';
+      // 阴雨天车漆氛围质感：湿润清漆高反光、压低过曝高光、清晨/正午/傍晚/夜晚明暗有序
+      var RAIN_PAINT_TUNES = {
+        dark: {
+          morning:  { env: 0.96, metalness: 0,    roughness: 0.24, spec: 0.36, clearcoat: 1, ccr: 0.010, exposure: 1.00 },
+          daylight: { env: 0.90, metalness: 0,    roughness: 0.24, spec: 0.36, clearcoat: 1, ccr: 0.010, exposure: 1.08 },
+          twilight: { env: 1.15, metalness: 0,    roughness: 0.22, spec: 0.42, clearcoat: 1, ccr: 0.010, exposure: 1.12 },
+          night:    { env: 1.28, metalness: 0,    roughness: 0.20, spec: 0.34, clearcoat: 1, ccr: 0.008, exposure: 1.18 }
+        },
+        moonlight: {
+          morning:  { env: 0.88, metalness: 0.72, roughness: 0.16, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.02 },
+          daylight: { env: 0.60, metalness: 0.72, roughness: 0,    spec: 1.00, clearcoat: 0.95, ccr: 0.020, exposure: 1.18 },
+          twilight: { env: 1.08, metalness: 0.70, roughness: 0.14, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.14 },
+          night:    { env: 1.05, metalness: 0.58, roughness: 0.28, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.16 }
+        },
+        nebula: {
+          morning:  { env: 0.92, metalness: 0.18, roughness: 0.06, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 0.98 },
+          daylight: { env: 0.96, metalness: 0.18, roughness: 0.05, spec: 1.00, clearcoat: 1, ccr: 0.008, exposure: 1.04 },
+          twilight: { env: 1.02, metalness: 0.10, roughness: 0.06, spec: 1.00, clearcoat: 1, ccr: 0.010, exposure: 1.06 },
+          night:    { env: 1.12, metalness: 0.05, roughness: 0.06, spec: 1.00, clearcoat: 1, ccr: 0.010, exposure: 1.18 }
+        }
+      };
+      // 雪天统一参考正午漆面质感，昼夜仅由天空球、地面与环境反射色调区分氛围（避免夜晚发暗发磨砂）
+      var SNOW_PAINT_TUNES = {
+        dark: {
+          _default: { env: 0.40, metalness: 0,    roughness: 1.00, spec: 1.00, clearcoat: 1.00, ccr: 0.03, exposure: 1.14 }
+        },
+        moonlight: {
+          _default: { env: 0.50, metalness: 0.72, roughness: 0.06, spec: 1.00, clearcoat: 0.95, ccr: 0.04, exposure: 1.24 },
+          night:    { env: 0.92, metalness: 0.58, roughness: 0.30, spec: 1.00, clearcoat: 1,    ccr: 0.012, exposure: 1.16 }
+        },
+        nebula: {
+          _default: { env: 0.94, metalness: 0.18, roughness: 0.04, spec: 1.00, clearcoat: 1.00, ccr: 0.012, exposure: 1.12 }
+        }
+      };
+      var OVERCAST_EXP_FALLBACK = { morning: 1.04, daylight: 1.10, twilight: 1.10, night: 1.16 };
+      function getActiveEnvMap(key, c) {
+        if ((activeWeatherKind === 'rain' || activeWeatherKind === 'snow') && typeof buildOvercastEnv === 'function' && renderer) {
+          var ovEnv = buildOvercastEnv(renderer, key, activeWeatherKind);
+          if (ovEnv) return ovEnv;
+        }
+        return c ? c.env : null;
+      }
+      window.__p7OnWeatherChange = function (wxKind) {
+        activeWeatherKind = (wxKind === 'rain' || wxKind === 'snow') ? wxKind : 'clear';
+        if (!chargeSceneActive && typeof applyEXRScene === 'function' && skyCache[currentSkyKey]) {
+          applyEXRScene(currentSkyKey, true);
+        }
+      };
+      function getPaintTargets(key, mat) {
+        if (typeof chargeSceneActive !== 'undefined' && chargeSceneActive) return CHARGE_PAINT_TUNE;
+        var pk = currentPaintPreset;
+        if (!pk && mat && mat.color && (mat.color.r + mat.color.g + mat.color.b < 0.12)) pk = 'dark';
+        var base = (mat && mat.userData && mat.userData.p7Base) ? mat.userData.p7Base : null;
+        if (activeWeatherKind === 'rain' || activeWeatherKind === 'snow') {
+          var isSnow = (activeWeatherKind === 'snow');
+          if (isSnow && pk && SNOW_PAINT_TUNES[pk]) {
+            var st = SNOW_PAINT_TUNES[pk][key] || SNOW_PAINT_TUNES[pk]._default;
+            if (st) return st;
+          }
+          var rByPaint = pk ? RAIN_PAINT_TUNES[pk] : null;
+          // 雪天未单独配置的车漆统一参考正午（daylight）清漆质感，避免夜晚变暗发磨砂
+          var rKey = isSnow ? 'daylight' : key;
+          var rt = (rByPaint && rByPaint[rKey]) ? rByPaint[rKey] : {
+            env: 0.92,
+            metalness: (base && base.metalness !== undefined) ? base.metalness : 0.073,
+            roughness: Math.max(0.05, ((base && base.roughness !== undefined) ? base.roughness : 0.28) * 0.85),
+            spec: 1.0,
+            clearcoat: 1.0,
+            ccr: 0.012,
+            exposure: OVERCAST_EXP_FALLBACK[rKey] || 1.10
+          };
+          return rt;
+        }
+        var byPaint = pk ? PAINT_SKY_TUNES[pk] : null;
+        if (byPaint && byPaint[key]) return byPaint[key];
+        return {
+          env: 0.85,
+          metalness: (base && base.metalness !== undefined) ? base.metalness : 0.073,
+          roughness: (base && base.roughness !== undefined) ? base.roughness : 0.28,
+          spec: (base && base.spec !== undefined) ? base.spec : 1.0,
+          clearcoat: (base && base.clearcoat !== undefined) ? base.clearcoat : 1.0,
+          ccr: (base && base.ccr !== undefined) ? base.ccr : 0.02,
+          exposure: TWILIGHT_EXPOSURE[key] || 1.15
+        };
+      }
+      function tickSkyLightTrans(dt) {
+        if (!skyLightTrans || chargeSceneActive) return;
+        var tr = skyLightTrans;
+        tr.t = Math.min(1, tr.t + dt / tr.dur);
+        var e = tr.t < 0.5 ? 4 * tr.t * tr.t * tr.t : 1 - Math.pow(-2 * tr.t + 2, 3) / 2;
+        if (renderer) {
+          renderer.toneMappingExposure = tr.expFrom + (tr.expTo - tr.expFrom) * e;
+        }
+        // 逐帧 GPU 融合新旧 CubeUV 环境贴图，让车漆/玻璃/后视镜/轮毂反光与天空同步 1.1s 丝滑过渡
+        if (!tr.noSwap && tr.envFrom && tr.env && tr.t < 1 && typeof blendEnvMaps === 'function' && renderer) {
+          var mixedEnv = blendEnvMaps(renderer, tr.envFrom, tr.env, e);
+          if (mixedEnv) {
+            scene.environment = mixedEnv;
+          } else if (!tr.swapped && tr.t >= 0.45) {
+            tr.swapped = true;
+            scene.environment = tr.env;
+          }
+        } else if (!tr.swapped && tr.t >= 0.45) {
+          tr.swapped = true;
+          if (tr.env) scene.environment = tr.env;
+        }
+        if (!tr.bgSwapped && tr.t >= 0.45) {
+          tr.bgSwapped = true;
+          if (tr.bg) { scene.background = tr.bg; ensureSkyMesh(tr.bg); if (skySphere) skySphere.visible = false; }
+          if (tr.key === 'night' && carLightApply) carLightApply(true);
+        }
+        // 银黑拼接轮毂颜色与环境反射随天空 1.1s 同步平滑过渡，避免中段单帧闪烁
+        if (tr.wheelFrom && tr.wheelTo && wheelTrimMats && wheelTrimMats.length) {
+          for (var wi = 0; wi < wheelTrimMats.length; wi++) {
+            var wm = wheelTrimMats[wi];
+            if (!wm || !wm.color) continue;
+            wm.color.lerpColors(tr.wheelFrom.color, tr.wheelTo.color, e);
+            wm.envMapIntensity = tr.wheelFrom.env + (tr.wheelTo.env - tr.wheelFrom.env) * e;
+          }
+        }
+        // 车漆全部 6 项 PBR 参数与环境反射同步平滑插值（无需暗谷闪动）
+        for (var i = 0; i < paintMeshes.length; i++) {
+          var m = paintMeshes[i].material;
+          if (!m || !m.color) continue;
+          if (tr.paintFrom && tr.paintTo) {
+            m.metalness = tr.paintFrom.metalness + (tr.paintTo.metalness - tr.paintFrom.metalness) * e;
+            m.roughness = tr.paintFrom.roughness + (tr.paintTo.roughness - tr.paintFrom.roughness) * e;
+            if (m.specularIntensity !== undefined) m.specularIntensity = tr.paintFrom.spec + (tr.paintTo.spec - tr.paintFrom.spec) * e;
+            if (m.clearcoat !== undefined) m.clearcoat = tr.paintFrom.clearcoat + (tr.paintTo.clearcoat - tr.paintFrom.clearcoat) * e;
+            if (m.clearcoatRoughness !== undefined) m.clearcoatRoughness = tr.paintFrom.ccr + (tr.paintTo.ccr - tr.paintFrom.ccr) * e;
+            m.envMapIntensity = tr.paintFrom.env + (tr.paintTo.env - tr.paintFrom.env) * e;
+          } else {
+            m.envMapIntensity = 0.85;
+          }
+        }
+        if (tr.t >= 1) {
+          if (tr.env) scene.environment = tr.env;
+          if (tr.bg) { scene.background = tr.bg; ensureSkyMesh(tr.bg); if (skySphere) skySphere.visible = false; }
+          skyLightTrans = null;
+          if (typeof tunePaintFinish === 'function') tunePaintFinish(tr.key);
+        }
+      }
+
+      function applyEXRScene(key, isWeatherSwitch) {
+        if (NATIVE) { setBodySkyClass(key); return; }
         var c = skyCache[key];
-        if (!c) return;
-        // beta6：天空不再走 scene.background（该通道无法旋转），改由可旋转天空球承载；
-        //   scene.background 保持 null，画布透明特性与歌词背景层透出逻辑不受影响。
-        if (c.bg) { scene.background = c.bg; ensureSkyMesh(c.bg); }
-        if (c.env) scene.environment = c.env;
-        // 同步倒影色到当前场景地面色（倒影随场景背景暗化融合）
-        var cfg = getSkyCfg(key);
-        if (key === 'night2') {
-          // 夜间暗调：曝光与其他场景一致（全局 0.95），亮度提升由 loadEXRScene 数据层 NIGHT2_GAIN 完成；
-          // 此处压低水面反射与倒影色更自然
-          if (water) {
-            water.material.envMapIntensity = 0.01;
-            water.material.color.set(0x1a242c);
-          }
-          reflColor.set(0x151b21);
-          updateReflectionColor();
-          setReflectGain(0.55); // v2.2.4-beta13：夜间场景地面暗，平面反射适度压低避免发灰
-          if (carLightApply) carLightApply(true); // 切到场景4 自动打开车灯（含倒影车灯同步）
+        if (!c) { setBodySkyClass(key); return; }
+        var firstApply = !scene.environment;
+        setBodySkyClass(key);
+        if (water) water.visible = false;
+        if (reflectPlane) reflectPlane.visible = false;
+        if (reflection) reflection.visible = false;
+        if (contactShadow) { contactShadow.outer.visible = false; contactShadow.inner.visible = false; }
+        if (!chargeSceneActive && typeof setHorizonMode === 'function') setHorizonMode('sky');
+        var targetEnv = getActiveEnvMap(key, c);
+        if (firstApply) {
+          var tFirst = getPaintTargets(key, paintMeshes.length ? paintMeshes[0].material : null);
+          if (renderer) renderer.toneMappingExposure = tFirst.exposure;
+          if (c.bg) { scene.background = c.bg; ensureSkyMesh(c.bg); if (skySphere) skySphere.visible = false; }
+          if (targetEnv) scene.environment = targetEnv;
+          if (typeof tunePaintFinish === 'function') tunePaintFinish(key);
+          if (key === 'night' && carLightApply) carLightApply(true);
         } else {
-          if (water) {
-            water.material.envMapIntensity = 1.5;
-            water.material.color.set(0x3a4c60);
-            // 倒影色 = 地面基础色 × 当前场景 reflDark（每场景独立暗度：twilight 0.45 深一档可辨识，night 0.02 深于暗地面）。
-            // 倒影为 MeshBasicMaterial 线性色，gamma 显示后提亮约 2 倍，系数按显示目标标定。
-            reflColor.copy(water.material.color).multiplyScalar(cfg.reflDark !== undefined ? cfg.reflDark : REFL_DARK);
-            updateReflectionColor();
-            // v2.2.4-beta13：平面反射强度按场景取值（亮地面低、暗地面高，保证倒影始终可辨识）
-            setReflectGain(cfg.reflGain !== undefined ? cfg.reflGain : 1.0);
-          }
-          if (key === 'night' && carLightApply) carLightApply(true); // 切到场景2（night）自动打开车灯（含倒影车灯同步）
+          var pm0 = (paintMeshes.length && paintMeshes[0].material) ? paintMeshes[0].material : null;
+          var pTo = getPaintTargets(key, pm0);
+          var pFrom = pm0 ? {
+            env: pm0.envMapIntensity !== undefined ? pm0.envMapIntensity : 0.85,
+            metalness: pm0.metalness !== undefined ? pm0.metalness : 0,
+            roughness: pm0.roughness !== undefined ? pm0.roughness : 0.30,
+            spec: pm0.specularIntensity !== undefined ? pm0.specularIntensity : 1.0,
+            clearcoat: pm0.clearcoat !== undefined ? pm0.clearcoat : 1.0,
+            ccr: pm0.clearcoatRoughness !== undefined ? pm0.clearcoatRoughness : 0.02
+          } : pTo;
+          var sameEnv = (scene.environment === targetEnv);
+          if (sameEnv && c.bg) { scene.background = c.bg; ensureSkyMesh(c.bg); if (skySphere) skySphere.visible = false; }
+          // 轮毂色与反光交由 skyLightTrans 逐帧插值，不提前硬切
+          var envFrom = (!sameEnv && scene.environment && typeof snapshotEnvMap === 'function' && renderer)
+            ? snapshotEnvMap(renderer, scene.environment)
+            : scene.environment;
+          var wToNight = (wheelTrimKey === 'gray' && key === 'night');
+          var wToColor = trimColorOf(wToNight ? '#2E3642' : wheelTrimHex);
+          var wTo = wToColor ? { color: wToColor, env: wToNight ? 1.65 : 1.0 } : null;
+          var wm0 = (wheelTrimMats && wheelTrimMats.length) ? wheelTrimMats[0] : null;
+          var wFrom = (wm0 && wm0.color) ? {
+            color: wm0.color.clone(),
+            env: (wm0.envMapIntensity !== undefined ? wm0.envMapIntensity : 1.0)
+          } : wTo;
+          skyLightTrans = {
+            t: 0,
+            dur: 1.1,
+            expFrom: renderer ? renderer.toneMappingExposure : 1.15,
+            expTo: pTo.exposure,
+            key: key,
+            envFrom: envFrom,
+            env: targetEnv,
+            bg: c.bg,
+            swapped: sameEnv,
+            bgSwapped: sameEnv,
+            noSwap: sameEnv,
+            paintFrom: pFrom,
+            paintTo: pTo,
+            wheelFrom: wFrom,
+            wheelTo: wTo
+          };
         }
         updateSkyButtons();
-        statusEl.textContent = '天空球：' + cfg.label;
+        if (model) statusEl.textContent = '';
+        // Silently preload remaining sky HDRs in background so future switches have zero delay
+        if (!window._p7SkiesPreloaded) {
+          window._p7SkiesPreloaded = true;
+          setTimeout(function () {
+            ['morning', 'daylight', 'twilight', 'night'].forEach(function (k2, idx) {
+              setTimeout(function () { if (!skyCache[k2] && !skyLoading[k2]) loadEXRScene(k2); }, idx * 450);
+            });
+          }, 1200);
+        }
       }
 
       function loadEXRScene(key) {
@@ -5696,6 +6014,70 @@
               console.log('EXR_GAIN key=' + key + ' gain=' + cfg.gain + ' (data-level, legacy path)');
             }
             console.log('EXR_PARSE_RET key=' + key + ' w=' + (texData && texData.width) + ' h=' + (texData && texData.height) + ' dataLen=' + (texData && texData.data ? texData.data.length : 'n/a'));
+            // 暮光版 HDR 反射增强：白天压暗下半球、傍晚晚霞高光带、夜晚细腻单像素星空反射
+            if (texData && texData.data instanceof Uint16Array) {
+              var ew = texData.width, eh = texData.height;
+              if (key === 'night') {
+                var nBaseLut = buildGainLUT(0.42), nFloorLut = buildGainLUT(0.18);
+                for (var nr = 0; nr < eh; nr++) {
+                  var lutUse = (nr < eh * 0.5) ? nBaseLut : nFloorLut;
+                  var nb = nr * ew * 4, ne = nb + ew * 4;
+                  for (var ni = nb; ni < ne; ni++) if ((ni & 3) !== 3) texData.data[ni] = lutUse[texData.data[ni]];
+                }
+                for (var row = 0; row < eh * 0.5; row++) {
+                  var power = 2.1 * Math.exp(-Math.pow((row / eh - 0.36) / 0.022, 2));
+                  if (power < 0.02) continue;
+                  for (var col = 0; col < ew; col++) {
+                    var mod = power * (0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.cos(col / ew * 2 * Math.PI - 0.6), 2));
+                    var offset = (row * ew + col) * 4;
+                    texData.data[offset]     = Math.max(texData.data[offset],     toHalfBits(mod * 0.78));
+                    texData.data[offset + 1] = Math.max(texData.data[offset + 1], toHalfBits(mod * 0.90));
+                    texData.data[offset + 2] = Math.max(texData.data[offset + 2], toHalfBits(mod * 1.12));
+                  }
+                }
+                var sSeed = 4219;
+                var sRand = function () { sSeed = (sSeed * 16807) % 2147483647; return sSeed / 2147483647; };
+                for (var si = 0; si < 220; si++) {
+                  var sx = Math.floor(sRand() * ew), sy = Math.floor((0.05 + sRand() * 0.38) * eh);
+                  var br = 1.2 + Math.pow(sRand(), 2.6) * 2.6, tint = sRand();
+                  var off = (sy * ew + sx) * 4;
+                  texData.data[off]     = Math.max(texData.data[off],     toHalfBits(br * (tint < 0.35 ? 0.78 : tint > 0.75 ? 1.04 : 0.92)));
+                  texData.data[off + 1] = Math.max(texData.data[off + 1], toHalfBits(br * (tint < 0.35 ? 0.90 : tint > 0.75 ? 0.96 : 0.95)));
+                  texData.data[off + 2] = Math.max(texData.data[off + 2], toHalfBits(br * (tint < 0.35 ? 1.15 : tint > 0.75 ? 0.88 : 1.06)));
+                }
+              } else {
+                var floorGain = key === 'twilight' ? 0.06 : 0.12;
+                var floorLut = buildGainLUT(floorGain), r0 = Math.floor(eh * 0.495), r1 = Math.floor(eh * 0.53);
+                for (var er = r0; er < eh; er++) {
+                  var base = er * ew * 4, end = base + ew * 4;
+                  if (er >= r1) {
+                    for (var ei = base; ei < end; ei++) if ((ei & 3) !== 3) texData.data[ei] = floorLut[texData.data[ei]];
+                  } else {
+                    var et = (er - r0) / (r1 - r0), ef = 1 - (1 - floorGain) * et * et * (3 - 2 * et);
+                    for (var ej = base; ej < end; ej++) if ((ej & 3) !== 3) texData.data[ej] = toHalfBits(fromHalfBits(texData.data[ej]) * ef);
+                  }
+                }
+                if (key === 'twilight') {
+                  // 压低傍晚头顶灰紫漫射天光，避免引擎盖/车顶泛灰；保留地平线附近高反差暖橙晚霞反光条
+                  var zenLut = buildGainLUT(0.52), zCut = Math.floor(eh * 0.36);
+                  for (var zr = 0; zr < zCut; zr++) {
+                    var zb = zr * ew * 4, ze = zb + ew * 4;
+                    var zt = zr / zCut, zf = 0.52 + 0.48 * (zt * zt);
+                    for (var zi = zb; zi < ze; zi++) if ((zi & 3) !== 3) texData.data[zi] = (zr < zCut * 0.5) ? zenLut[texData.data[zi]] : toHalfBits(fromHalfBits(texData.data[zi]) * zf);
+                  }
+                  var twGain = [1.15, 0.62, 0.36];
+                  for (var trow = 0; trow < eh * 0.5; trow++) {
+                    var tp = 2.5 * Math.exp(-Math.pow((trow / eh - 0.41) / 0.020, 2));
+                    if (tp < 0.02) continue;
+                    for (var tcol = 0; tcol < ew; tcol++) {
+                      var wave = Math.pow(0.5 + 0.5 * Math.cos(tcol / ew * 2 * Math.PI - 0.9), 2.2);
+                      var tmod = tp * (0.18 + 0.82 * wave), toff = (trow * ew + tcol) * 4;
+                      for (var tc = 0; tc < 3; tc++) texData.data[toff + tc] = Math.max(texData.data[toff + tc], toHalfBits(tmod * twGain[tc]));
+                    }
+                  }
+                }
+              }
+            }
             // parse 返回的是裸对象（无 image），PMREMGenerator.fromEquirectangular 依赖 texture.image 结构，
             // 必须手动包装为 THREE.DataTexture（image = { data, width, height }）
             var tex = new THREE.DataTexture(texData.data, texData.width, texData.height);
@@ -5770,8 +6152,8 @@
         }
       }
       function switchSky(key) {
-        setBodySkyClass(key); // v1.39：提前 return 分支也要同步 body 场景 class
         if (NATIVE) {
+          setBodySkyClass(key);
           // 阶段一：天空球/IBL 由原生 Filament 渲染（懒加载 daylight/dusk/qwantani 三套）
           if (typeof AndroidFilament !== 'undefined') AndroidFilament.setSky(key);
           currentSkyKey = key;
@@ -5785,6 +6167,7 @@
         if (skyCache[key]) {
           applyEXRScene(key);
         } else {
+          // Wait until HDR finishes loading so 3D sky dome, ground, UI colors and car IBL transition together smoothly
           updateSkyButtons();
           loadEXRScene(key);
         }
@@ -6099,7 +6482,9 @@
       function doorTick(now) {
         var moving = false;
         for (var i = 0; i < 6; i++) {
-          if (doorUpdate(i, now)) { moving = true; applyDoorTransform(i); }
+          if (doorMotion[i].value === doorMotion[i].target) continue;
+          if (doorUpdate(i, now)) moving = true;
+          applyDoorTransform(i);
         }
         if (!moving) doorAnimRunning = false;
       }
@@ -6148,7 +6533,9 @@
       function winTick(now) {
         var moving = false;
         for (var i = 0; i < 4; i++) {
-          if (winUpdate(i, now)) { moving = true; applyWinTransform(i); }
+          if (winMotion[i].value === winMotion[i].target) continue;
+          if (winUpdate(i, now)) moving = true;
+          applyWinTransform(i);
         }
         if (!moving) winAnimRunning = false;
       }
@@ -6166,26 +6553,180 @@
         }
         return false;
       }
+      function hookCarSnowShader(mat, isGlass) {
+        if (!mat || (mat.userData && mat.userData.p7SnowHooked)) return;
+        if (!window.__p7CarSnowU && typeof THREE !== 'undefined') {
+          window.__p7CarSnowU = {
+            uCarSnow: { value: 0.0 },
+            uCarSnowCol: { value: new THREE.Color('#eef5fc') },
+            uCarSnowLift: { value: 0.16 },
+            uDrvPhase: { value: 0.0 },
+            uDrvAmt: { value: 0.0 },
+            uDrvColA: { value: new THREE.Color('#fff4de') },
+            uDrvColB: { value: new THREE.Color('#6ba8ff') },
+            uDrvParams: { value: new THREE.Vector4(0.85, 7.0, 0.0, 0.0) }
+          };
+        }
+        var shared = window.__p7CarSnowU;
+        if (!shared) return;
+        if (!shared.uDrvPhase && typeof THREE !== 'undefined') {
+          shared.uDrvPhase = { value: 0.0 };
+          shared.uDrvAmt = { value: 0.0 };
+          shared.uDrvColA = { value: new THREE.Color('#fff4de') };
+          shared.uDrvColB = { value: new THREE.Color('#6ba8ff') };
+          shared.uDrvParams = { value: new THREE.Vector4(0.85, 7.0, 0.0, 0.0) };
+        }
+        mat.userData = mat.userData || {};
+        mat.userData.p7SnowHooked = true;
+        mat.customProgramCacheKey = function () { return isGlass ? 'p7_snow_ptdrv_glass' : 'p7_snow_ptdrv_paint'; };
+        var prevCompile = mat.onBeforeCompile;
+        mat.onBeforeCompile = function (shader, rendererRef) {
+          if (typeof prevCompile === 'function') prevCompile.call(this, shader, rendererRef);
+          shader.uniforms.uCarSnow = shared.uCarSnow;
+          shader.uniforms.uCarSnowCol = shared.uCarSnowCol;
+          shader.uniforms.uCarSnowLift = shared.uCarSnowLift;
+          shader.uniforms.uCarSnowGlass = { value: isGlass ? 1.0 : 0.0 };
+          shader.uniforms.uDrvPhase = shared.uDrvPhase;
+          shader.uniforms.uDrvAmt = shared.uDrvAmt;
+          shader.uniforms.uDrvColA = shared.uDrvColA;
+          shader.uniforms.uDrvColB = shared.uDrvColB;
+          shader.uniforms.uDrvParams = shared.uDrvParams;
+
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWPos;\nvarying vec3 vSnowWNorm;\nvarying vec3 vDrvWPos;\nvarying vec3 vDrvWNorm;')
+            .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSnowWPos = transformed + vec3(0.0, 0.68, 0.0);\nvSnowWNorm = normalize(objectNormal);\nvDrvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvDrvWNorm = normalize(mat3(modelMatrix) * objectNormal);');
+
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', [
+              '#include <common>',
+              'uniform float uCarSnow, uCarSnowLift, uCarSnowGlass;',
+              'uniform vec3 uCarSnowCol;',
+              'uniform float uDrvPhase, uDrvAmt;',
+              'uniform vec3 uDrvColA, uDrvColB;',
+              'uniform vec4 uDrvParams;',
+              'varying vec3 vSnowWPos, vSnowWNorm;',
+              'varying vec3 vDrvWPos, vDrvWNorm;',
+              'float _snHash3(vec3 p){ p = fract(p * vec3(127.1, 311.7, 74.7)); p += dot(p, p.yzx + 19.19); return fract((p.x + p.y) * p.z); }',
+              'float _snDots3(vec3 p, float scale, float density, float radius){',
+              '  vec3 g = p * scale; vec3 c = floor(g); vec3 f = fract(g);',
+              '  float on = step(1.0 - density, _snHash3(c));',
+              '  vec3 o = vec3(_snHash3(c + 17.3), _snHash3(c + 41.7), _snHash3(c + 73.1)) * 0.44 + 0.28;',
+              '  float r = radius * (0.60 + 0.40 * _snHash3(c + 5.1));',
+              '  return on * (1.0 - smoothstep(r * 0.45, r, length(f - o)));',
+              '}'
+            ].join('\n'))
+            .replace('#include <color_fragment>', [
+              '#include <color_fragment>',
+              'float _carSnowAmt = 0.0;',
+              'if (uCarSnow > 0.001) {',
+              '  float _up = clamp(normalize(vSnowWNorm).y, 0.0, 1.0);',
+              '  bool _gl = uCarSnowGlass > 0.5;',
+              '  float _face = _gl ? smoothstep(0.28, 0.62, _up) : smoothstep(0.55, 0.85, _up);',
+              '  float _hGate = _gl ? smoothstep(0.86, 1.02, vSnowWPos.y) : smoothstep(0.50, 0.74, vSnowWPos.y);',
+              '  float _dA = _snDots3(vSnowWPos, 34.0, _gl ? 0.92 : 0.40, 0.27);',
+              '  float _dB = _snDots3(vSnowWPos + vec3(3.7, 1.9, 5.3), 18.0, _gl ? 0.55 : 0.22, 0.23);',
+              '  _carSnowAmt = clamp(max(_dA, _dB) * _face * _hGate * uCarSnow, 0.0, 1.0);',
+              '  diffuseColor.rgb = mix(diffuseColor.rgb, uCarSnowCol, _carSnowAmt);',
+              '  if (_gl) diffuseColor.a = mix(diffuseColor.a, 1.0, _carSnowAmt);',
+              '}'
+            ].join('\n'))
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.92, _carSnowAmt);')
+            .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = mix(metalnessFactor, 0.0, _carSnowAmt);')
+            .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= (1.0 - _carSnowAmt * 0.98);\nmaterial.clearcoatRoughness = mix(material.clearcoatRoughness, 0.90, _carSnowAmt);\n#endif')
+            .replace('#include <emissivemap_fragment>', [
+              '#include <emissivemap_fragment>',
+              'totalEmissiveRadiance += uCarSnowCol * (_carSnowAmt * (0.55 + uCarSnowLift));',
+              'if (uDrvAmt > 0.002) {',
+              '  vec3 _dn = normalize(vDrvWNorm);',
+              '  vec3 _dv = normalize(cameraPosition - vDrvWPos);',
+              '  vec3 _dr = reflect(-_dv, _dn);',
+              '  if (_dr.y > 0.08) {',
+              '    float _tHit = (3.4 - vDrvWPos.y) / max(_dr.y, 0.14);',
+              '    vec2 _hXZ = vDrvWPos.xz + _dr.xz * min(_tHit, 26.0);',
+              '    vec2 _cSz = vec2(2.6, 6.8);',
+              '    vec2 _g = vec2(_hXZ.x, _hXZ.y + uDrvPhase) / _cSz;',
+              '    vec2 _cid = floor(_g);',
+              '    vec2 _cf = fract(_g) - 0.5;',
+              '    float _h1 = _snHash3(vec3(_cid, 7.3));',
+              '    float _lit = step(0.48, _h1);',
+              '    if (_lit > 0.5) {',
+              '      vec2 _off = vec2(_snHash3(vec3(_cid, 19.1)), _snHash3(vec3(_cid, 37.7))) - 0.5;',
+              '      vec2 _dlt = (_cf - _off * 0.45) * _cSz;',
+              '      float _d2 = dot(_dlt, _dlt);',
+              '      float _core = exp(-_d2 * uDrvParams.y);',
+              '      float _halo = exp(-_d2 * (uDrvParams.y * 0.22)) * 0.30;',
+              '      float _rFade = smoothstep(0.08, 0.32, _dr.y) * smoothstep(26.0, 9.0, _tHit);',
+              '      float _fr = 0.22 + 0.78 * pow(1.0 - clamp(abs(dot(_dn, _dv)), 0.0, 1.0), 1.8);',
+              '      float _hMask = smoothstep(0.32, 0.70, vDrvWPos.y);',
+              '      float _gScale = (uCarSnowGlass > 0.5) ? 0.65 : 1.0;',
+              '      vec3 _pCol = mix(uDrvColA, uDrvColB, step(0.76, _h1));',
+              '      totalEmissiveRadiance += _pCol * ((_core + _halo) * _rFade * _fr * _hMask * uDrvParams.x * uDrvAmt * _gScale * (1.0 - _carSnowAmt * 0.8));',
+              '    }',
+              '  }',
+              '}'
+            ].join('\n'))
+            .replace('#include <transmission_fragment>', '#include <transmission_fragment>\nif (uCarSnowGlass > 0.5 && _carSnowAmt > 0.001) { totalDiffuse = mix(totalDiffuse, uCarSnowCol * 0.95, _carSnowAmt); }');
+        };
+        mat.needsUpdate = true;
+      }
       function collectPaintMaterials(root) {
         paintMeshes = [];
         if (!root) return;
         var byUuid = {};
+        var paintProto = null;
+        var mirrorTargets = [];
+        var windscreenTargets = [];
         root.traverse(function (o) {
           if (!o.isMesh) return;
           var mats = Array.isArray(o.material) ? o.material : [o.material];
+          var nodeTag = ((o.name || '') + ' ' + ((o.parent && o.parent.name) || '')).toLowerCase();
+          var isFrontDoor = (nodeTag.indexOf('door_dside_f_mesh') >= 0 || nodeTag.indexOf('door_pside_f_mesh') >= 0) && nodeTag.indexOf('glowocc') < 0;
+          var isRoofWindscreen = (nodeTag.indexOf('windscreen_mesh') >= 0 || nodeTag.indexOf('windscreen_r_mesh') >= 0) && nodeTag.indexOf('glowocc') < 0;
           for (var mi = 0; mi < mats.length; mi++) {
             var m = mats[mi];
             if (!m) continue;
             var mn = (m.name || '').toLowerCase();
             if (mn.indexOf('burgundy metallic paint') >= 0) {
+              if (!paintProto) paintProto = m;
               if (!byUuid[o.uuid]) {
                 m.envMapIntensity = 0.6; // v44：车漆 IBL 反光由 0.85 降至 0.6（配合 daylight gain 0.8，降低正午高光对车漆颜色的洗白失真）；v42 充电备份/恢复逻辑基于当前值备份，天然兼容
+                hookCarSnowShader(m, false);
                 byUuid[o.uuid] = { mesh: o, slot: mi, material: m };
               }
+            } else if (isFrontDoor && mn === 'p7 | black polymer') {
+              mirrorTargets.push({ mesh: o, slot: mi, isArr: Array.isArray(o.material) });
+            } else if (isRoofWindscreen && mn.indexOf('glass') >= 0) {
+              // 侧窗与前后挡共享同一玻璃材质实例，必须克隆后再挂载落雪着色器，防止侧窗出现雪点
+              windscreenTargets.push({ mesh: o, slot: mi, isArr: Array.isArray(o.material), mat: m });
             }
           }
         });
         for (var k in byUuid) paintMeshes.push(byUuid[k]);
+        // 克隆前后挡/天幕玻璃材质并挂载雪点着色器（保留原始 name 以便充电黑膜逻辑兼容）
+        for (var wj = 0; wj < windscreenTargets.length; wj++) {
+          var wt = windscreenTargets[wj];
+          var gm = (typeof wt.mat.clone === 'function') ? wt.mat.clone() : wt.mat;
+          gm.userData = gm.userData || {};
+          gm.userData.p7Clone = true;
+          gm.userData.p7SnowHooked = false;
+          hookCarSnowShader(gm, true);
+          if (wt.isArr) wt.mesh.material[wt.slot] = gm;
+          else wt.mesh.material = gm;
+        }
+        // 左右外后视镜壳原材质为 Black polymer（所有车漆下均发黑），改为克隆车身主漆材质并并入 paintMeshes，与车身同色同质感
+        if (paintProto && mirrorTargets.length) {
+          for (var j = 0; j < mirrorTargets.length; j++) {
+            var mt = mirrorTargets[j];
+            var mm = (typeof paintProto.clone === 'function') ? paintProto.clone() : paintProto;
+            mm.userData = mm.userData || {};
+            mm.userData.p7Clone = true;
+            mm.userData.p7SnowHooked = false;
+            hookCarSnowShader(mm, false);
+            if (mt.isArr) mt.mesh.material[mt.slot] = mm;
+            else mt.mesh.material = mm;
+            paintMeshes.push({ mesh: mt.mesh, slot: mt.slot, material: mm });
+          }
+        }
       }
       function applyPaintColorJs(r, g, b) {
         if (!paintMeshes.length) collectPaintMaterials(model);
@@ -6198,6 +6739,8 @@
             var mat = (typeof m.clone === 'function') ? m.clone() : m;
             mat.userData = mat.userData || {};
             mat.userData.p7Clone = true;
+            mat.userData.p7SnowHooked = false;
+            hookCarSnowShader(mat, false);
             if (!mat.color) mat.color = new THREE.Color();
             if (rec.slot === 0) rec.mesh.material = mat;
             else rec.mesh.material[rec.slot] = mat;
@@ -6206,6 +6749,31 @@
           // 只改基础色：金属度/粗糙度/envMapIntensity 等一律保持 Blender 原值，不覆盖其他参数
           rec.material.color.setRGB(cr, cg, cb);
         }
+        tunePaintFinish(currentSkyKey);
+      }
+      var DARK_PAINT_ENV = { morning: 0.85, daylight: 0.75, twilight: 0.85, night: 1.12 };
+      function tunePaintFinish(key) {
+        var k = key || currentSkyKey || 'daylight';
+        var tgtExp = null;
+        for (var i = 0; i < paintMeshes.length; i++) {
+          var m = paintMeshes[i].material;
+          if (!m || !m.color) continue;
+          var u = m.userData || (m.userData = {});
+          if (!u.p7Base) u.p7Base = { metalness: m.metalness, roughness: m.roughness, clearcoat: m.clearcoat, ccr: m.clearcoatRoughness, spec: m.specularIntensity };
+          var tgt = getPaintTargets(k, m);
+          m.metalness = tgt.metalness;
+          m.roughness = tgt.roughness;
+          if (m.specularIntensity !== undefined) m.specularIntensity = tgt.spec;
+          if (m.clearcoat !== undefined) m.clearcoat = tgt.clearcoat;
+          if (m.clearcoatRoughness !== undefined) m.clearcoatRoughness = tgt.ccr;
+          m.envMapIntensity = tgt.env;
+          m.needsUpdate = true;
+          if (tgtExp === null) tgtExp = tgt.exposure;
+        }
+        if (renderer && tgtExp !== null && (!skyLightTrans || chargeSceneActive)) {
+          renderer.toneMappingExposure = tgtExp;
+        }
+        if (typeof tuneWheelTrimForSky === 'function') tuneWheelTrimForSky(k);
       }
       // 调色盘降级入口（NATIVE=false 时 initPaintPalette 走这里）；v2.3 增加金属度参数
       window.setPaintColor = function (r, g, b) { applyPaintColorJs(r, g, b); };
@@ -6282,7 +6850,7 @@
         try {
           var raw = localStorage.getItem(PAINT_MEM_KEY);
           var rec = raw ? JSON.parse(raw) : null;
-          if (!rec) { applyPaintPreset(PAINT_PRESETS[0]); return; } // 无记忆：默认月光银，仅改基础色，金属度等保持 Blender 原值
+          if (!rec) { applyPaintPreset(PAINT_PRESETS[4]); return; } // 无记忆：默认暗夜黑 #000000
           if (rec.preset) {
             for (var i = 0; i < PAINT_PRESETS.length; i++) {
               if (PAINT_PRESETS[i].key === rec.preset) { applyPaintPreset(PAINT_PRESETS[i]); return; }
@@ -6354,7 +6922,7 @@
         { key: 'red',   label: '丹拿红', color: '#570018' },
         { key: 'beige', label: '典雅米', color: '#E8D1A8' }
       ];
-      var INTERIOR_DEFAULT_KEY = 'black';
+      var INTERIOR_DEFAULT_KEY = 'red';
       var INTERIOR_MEM_KEY = 'p7showInteriorV1';
       var currentInteriorKey = INTERIOR_DEFAULT_KEY;
       var interiorMats = []; // 已接管的内饰材质（主模型 + 倒影各一份）
@@ -6587,15 +7155,15 @@
         { key: 'silver', label: '银色', color: '#E8E8E8' }
       ];
       var WHEEL_TRIM_PRESETS = [
-        { key: 'black', label: '黑色', color: '#000000' },
-        { key: 'gray', label: '灰色', color: '#9B9B9B' }
+        { key: 'black', label: '全黑', color: '#000000' },
+        { key: 'gray', label: '银黑拼接', color: '#101216' }
       ];
       var WINDOW_TRIM_MEM_KEY = 'p7showWindowTrimV1';
-      var WHEEL_TRIM_MEM_KEY = 'p7showWheelTrimV1';
+      var WHEEL_TRIM_MEM_KEY = 'p7showWheelTrimV2';
       var windowTrimMats = [];
       var wheelTrimMats = [];
       var windowTrimKey = 'black', windowTrimHex = '#000000';
-      var wheelTrimKey = 'gray', wheelTrimHex = '#9B9B9B';
+      var wheelTrimKey = 'black', wheelTrimHex = '#000000';
       var trimReady = false;
       function trimPresetByKey(list, key) {
         for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
@@ -6650,11 +7218,13 @@
             var mat = map[key];
             if (!mat) {
               mat = (typeof src.clone === 'function') ? src.clone() : src;
-              // 记录模型出厂色，供"恢复原色"使用
+              // 记录模型出厂色与金属度/粗糙度，供原版全黑与恢复使用
+              mat.userData = mat.userData || {};
               if (mat.color && typeof mat.color.clone === 'function') {
-                mat.userData = mat.userData || {};
                 mat.userData.__trimBaseColor = mat.color.clone();
               }
+              mat.userData.__trimBaseMet = mat.metalness;
+              mat.userData.__trimBaseRou = mat.roughness;
               map[key] = mat;
               out.push(mat);
             }
@@ -6711,11 +7281,26 @@
         updateWindowTrimUI();
         if (!noSave) saveTrimMem(WINDOW_TRIM_MEM_KEY, windowTrimKey, windowTrimHex);
       }
+      function tuneWheelTrimForSky(key) {
+        if (!wheelTrimMats || !wheelTrimMats.length || chargeSceneActive) return;
+        var isNightTwoTone = (wheelTrimKey === 'gray' && (key || currentSkyKey) === 'night');
+        var hex = isNightTwoTone ? '#2E3642' : wheelTrimHex;
+        var c = trimColorOf(hex);
+        for (var i = 0; i < wheelTrimMats.length; i++) {
+          var m = wheelTrimMats[i];
+          if (!m || !m.color) continue;
+          if (c) m.color.copy(c);
+          m.envMapIntensity = isNightTwoTone ? 1.65 : 1.0;
+          m.needsUpdate = true;
+        }
+      }
       function applyWheelTrim(hex, key, noSave) {
-        wheelTrimHex = normalizeHex(hex) || '#9B9B9B';
+        wheelTrimHex = normalizeHex(hex) || '#000000';
         wheelTrimKey = key || 'custom';
         setTrimColor(wheelTrimMats, wheelTrimHex);
+        tuneWheelTrimForSky(currentSkyKey);
         updateWheelTrimUI();
+        if (typeof updateWheelSwitchBtn === 'function') updateWheelSwitchBtn();
         if (!noSave) saveTrimMem(WHEEL_TRIM_MEM_KEY, wheelTrimKey, wheelTrimHex);
       }
       function restoreWheelTrimBase() {
@@ -6764,9 +7349,7 @@
           rb.addEventListener('click', function (ev) {
             if (ev && ev.preventDefault) ev.preventDefault();
             resetTimer(); showBtns();
-            restoreWheelTrimBase();
-            wheelTrimKey = 'gray';
-            wheelTrimHex = '#9B9B9B';
+            applyWheelTrim('#000000', 'black');
             try { localStorage.removeItem(WHEEL_TRIM_MEM_KEY); } catch (e) { }
             updateWheelTrimUI();
           });
@@ -6901,12 +7484,23 @@
         btn.classList.toggle('on', doorState[i]);
         btn.textContent = meta.label + '：' + (doorState[i] ? '开' : '关');
       }
-      function callSetDoor(i, open, ratio) {
+      function setDoorVisual(i, open, ratio) {
+        var tgt = Math.max(0, Math.min(1, (typeof ratio === 'number') ? ratio : (open ? 1 : 0)));
         if (NATIVE && typeof AndroidFilament !== 'undefined') {
-          AndroidFilament.setDoor(i, open); // 原生桥保持布尔两态（兼容）；连续角度由 JS 门动画层驱动
+          AndroidFilament.setDoor(i, !!open); // 原生桥保持布尔两态（兼容）；连续角度由 JS 门动画层驱动
         } else if (typeof window.setDoor === 'function') {
-          window.setDoor(i, (typeof ratio === 'number') ? ratio : open); // 非原生降级：支持连续开度
+          if (doorMotion[i] && Math.abs(doorMotion[i].target - tgt) < 0.001 && Math.abs(doorMotion[i].value - tgt) < 0.001) return;
+          window.setDoor(i, tgt); // 非原生降级：支持连续开度
         }
+      }
+      function syncVisualDoorsFromState() {
+        for (var i = 0; i < 6; i++) {
+          setDoorVisual(i, doorState[i], doorState[i] ? (doorOpenRatio[i] || 1) : 0);
+        }
+      }
+      function callSetDoor(i, open, ratio) {
+        if (chargeSceneActive) return; // 充电场景不响应开门/前盖/尾箱动画
+        setDoorVisual(i, open, ratio);
       }
       function setDoorByIndex(i, open) {
         doorState[i] = !!open;
@@ -6954,7 +7548,8 @@
       var doorLinkSavedTarget = new THREE.Vector3();
       var doorLinkSavedYaw = 0, doorLinkSavedPitch = 0, doorLinkSavedDist = 0; // NATIVE 模式保存的原生相机参数
       function doorLinkPriority() {
-        if (doorState[4] || doorState[0] || doorState[2]) return 'left';
+        if (doorState[4]) return 'bonnet';
+        if (doorState[0] || doorState[2]) return 'left';
         if (doorState[1] || doorState[3]) return 'right';
         if (doorState[5]) return 'trunk';
         return null;
@@ -6989,7 +7584,8 @@
         //   门联动的设计本意是「在当前视角基础上旋转一定角度」，不是切换到车头绝对机位，
         //   故 beta31 回退到原方向。
         var dir;
-        if (prio === 'left') dir = new THREE.Vector3(0.6124, 0.5, -0.6124).normalize();
+        if (prio === 'bonnet') dir = new THREE.Vector3(0.62, 0.17, 0.79).normalize();
+        else if (prio === 'left') dir = new THREE.Vector3(0.6124, 0.5, -0.6124).normalize();
         else if (prio === 'right') dir = new THREE.Vector3(-0.6124, 0.5, -0.6124).normalize();
         else dir = new THREE.Vector3(-0.7071, 0.02, -0.7071).normalize();
         // 相机坐标系投影半宽/半高（8 顶点取最大绝对值）
@@ -7012,6 +7608,25 @@
           }
           return { x: xHalf, y: yHalf };
         }
+        if (prio === 'trunk') {
+          var _tm = (typeof getScreenMode === 'function') ? getScreenMode() : '7';
+          var _tk = 'P' + (_tm === 'full' ? 'Full' : _tm);
+          if (typeof trunkCamPos !== 'undefined' && trunkCamPos[_tk] && trunkCamTarget[_tk] && isFinite(trunkCamPos[_tk].x) && trunkCamPos[_tk].distanceTo(trunkCamTarget[_tk]) > 0.5) {
+            doorLinkPos.copy(trunkCamPos[_tk]);
+            doorLinkTarget.copy(trunkCamTarget[_tk]);
+            return true;
+          }
+          var _tc = (typeof TRUNK_CAM_PRESETS !== 'undefined' && (TRUNK_CAM_PRESETS[_tk] || TRUNK_CAM_PRESETS.P7)) || { yaw: -149.1, pitch: 3.9, width: 0.675 };
+          var _ry = _tc.yaw * Math.PI / 180, _rp = _tc.pitch * Math.PI / 180;
+          var _hDirT = new THREE.Vector3(Math.sin(_ry), 0, Math.cos(_ry)).normalize();
+          var _phT = projHalf(_hDirT);
+          var _dT = Math.max(_phT.x / (_tc.width * tanH), _phT.y / (0.42 * tanV));
+          if (!isFinite(_dT) || _dT <= 0.001) _dT = 4.23;
+          doorLinkTarget.copy(c);
+          doorLinkPos.copy(c).addScaledVector(_hDirT, _dT * Math.cos(_rp));
+          doorLinkPos.y = c.y + _dT * Math.sin(_rp);
+          return true;
+        }
         var ph = projHalf(dir);
         var d = Math.max(ph.y / (tanV * 0.94), ph.x / (0.43 * tanH)) * 0.8;
         // beta27：优先复用当前档位归位机位的距离（模型加载/切屏时、门关状态算好，与归位视角同尺寸），
@@ -7026,8 +7641,9 @@
           }
         } catch (eD) { /* 归位距离不可用则保留基准盒算出的 d */ }
         if (!isFinite(d) || d <= 0.001) d = 30;
-        doorLinkPos.copy(c).addScaledVector(dir, d);
-        doorLinkPos.y = c.y + 0.06;
+        // 给抬起的前盖和左下角快捷键留出间距。
+        doorLinkPos.copy(c).addScaledVector(dir, prio === 'bonnet' ? d * 1.035 : d);
+        if (prio !== 'bonnet') doorLinkPos.y = c.y + 0.06;
         doorLinkTarget.copy(c);
         doorLinkTarget.y = c.y;
         return true;
@@ -7075,6 +7691,8 @@
         doorLinkRestoreActive = false;
       }
       function updateDoorLinkView() {
+        if (!model) return; // 模型未加载完前不触发车门联动，避免把 (0,0,0) 记为开门前视角或归位目标
+        if (chargeSceneActive) return; // 充电场景不响应车门联动视角动画
         var prio = doorLinkPriority();
         if (!prio) {
           doorLinkSuppressedPrio = null;
@@ -7087,8 +7705,16 @@
               if (NATIVE) {
                 nativeRestoreDoorLinkSaved();
               } else {
-                doorLinkRestorePos.copy(doorLinkSavedPos);
-                doorLinkRestoreTarget.copy(doorLinkSavedTarget);
+                var _rk = (typeof getCaseKey === 'function') ? getCaseKey() : null;
+                var _rp = (_rk && isP && typeof effectiveCasePos === 'function') ? effectiveCasePos(_rk) : doorLinkSavedPos;
+                var _rt = (_rk && isP && typeof effectiveCaseTarget === 'function') ? effectiveCaseTarget(_rk) : doorLinkSavedTarget;
+                if (!_rp || !_rt || !isFinite(_rp.x) || _rp.distanceTo(_rt) < 1.2 || _rp.y < 0.2) {
+                  if (typeof computeAllCasePoses === 'function') computeAllCasePoses();
+                  _rp = (_rk && caseDefaultPos[_rk]) ? caseDefaultPos[_rk] : homePos;
+                  _rt = (_rk && caseDefaultTarget[_rk]) ? caseDefaultTarget[_rk] : homeTarget;
+                }
+                doorLinkRestorePos.copy(_rp);
+                doorLinkRestoreTarget.copy(_rt);
                 doorLinkRestoreActive = true;
                 beginTween();
               }
@@ -7113,11 +7739,9 @@
             doorLinkSavedTarget.copy(controls.target);
           }
           doorLinkSavedValid = true;
-          applyDoorLinkView(prio);
         } else if (prio !== doorLinkPrio) {
           // 优先级组变化（如左组新开门）：切换联动视角
           doorLinkPrio = prio;
-          applyDoorLinkView(prio);
         }
         // beta56：同组内门数变化——原先靠「5 秒空闲归位」把视角拉回联动机位，idle 归位已取消，
         //   改为门状态一变即按新构图直接对齐联动视角（属于门联动自身刷新，不是空闲自动归位）
@@ -7132,6 +7756,7 @@
               if (ev && ev.preventDefault) ev.preventDefault();
               if (typeof resetTimer === 'function') resetTimer();
               if (typeof showBtns === 'function') showBtns();
+              if (chargeSceneActive) return; // 充电场景不响应开门动画
               // v2.3：自定义页门控——仅车辆全部关闭时可点击打开；关闭始终允许
               if (!doorState[idx] && !isDoorOpenAllowed()) return;
               setDoorByIndex(idx, !doorState[idx]);
@@ -7145,6 +7770,7 @@
           if (ev && ev.preventDefault) ev.preventDefault();
           if (typeof resetTimer === 'function') resetTimer();
           if (typeof showBtns === 'function') showBtns();
+          if (chargeSceneActive) return; // 充电场景不响应开门动画
           // v2.3：仅车辆全部关闭时可全部打开
           if (!isDoorOpenAllowed()) return;
           for (var k = 0; k < 6; k++) setDoorByIndex(k, true);
@@ -7153,6 +7779,7 @@
           if (ev && ev.preventDefault) ev.preventDefault();
           if (typeof resetTimer === 'function') resetTimer();
           if (typeof showBtns === 'function') showBtns();
+          if (chargeSceneActive) return; // 充电场景不响应开门动画
           for (var k = 0; k < 6; k++) setDoorByIndex(k, false);
         });
       }
@@ -7193,10 +7820,14 @@
         });
       }
       function setWheelVisibility(which) {
-        var showNew = (which === 'new');
-        for (var i = 0; i < wheelNewNodes.length; i++) wheelNewNodes[i].visible = showNew;
-        for (var j = 0; j < wheelOldNodes.length; j++) wheelOldNodes[j].visible = !showNew;
-        currentWheelSet = which;
+        // 始终保持 currentWheelSet='old' 以确保胎压锚点(TPMS)绑定在可见的原厂 19 寸轮毂上，彻底隐藏 Collection1
+        for (var i = 0; i < wheelNewNodes.length; i++) wheelNewNodes[i].visible = false;
+        for (var j = 0; j < wheelOldNodes.length; j++) wheelOldNodes[j].visible = true;
+        currentWheelSet = 'old';
+        if (trimReady) {
+          if (which === 'new' && wheelTrimKey === 'black') applyWheelTrim('#101216', 'gray');
+          else if (which === 'old' && wheelTrimKey !== 'black') applyWheelTrim('#000000', 'black');
+        }
         updateWheelSwitchBtn();
       }
       function applyWheelSet(which) {
@@ -7234,8 +7865,9 @@
       function updateWheelSwitchBtn() {
         var b = document.getElementById('wheelSwitchBtn');
         if (b) {
-          b.textContent = '轮毂：' + (currentWheelSet === 'new' ? '新款' : '旧款');
-          b.classList.toggle('on', currentWheelSet === 'new');
+          var isTwoTone = (wheelTrimKey !== 'black');
+          b.textContent = '轮毂：' + (isTwoTone ? '银黑拼接' : '全黑');
+          b.classList.toggle('on', isTwoTone);
         }
       }
       function initWheelSwitch() {
@@ -7244,9 +7876,8 @@
         b.addEventListener('click', function (ev) {
           if (ev && ev.preventDefault) ev.preventDefault();
           resetTimer(); showBtns();
-          var nextSet = (currentWheelSet === 'old') ? 'new' : 'old';
-          applyWheelSet(nextSet);
-          saveWheelMemory(nextSet); // v2.1.6：切换即写入记忆，重启后保持
+          var nextTwoTone = (wheelTrimKey === 'black');
+          applyWheelTrim(nextTwoTone ? '#101216' : '#000000', nextTwoTone ? 'gray' : 'black');
         });
         updateWheelSwitchBtn();
       }
@@ -7278,7 +7909,7 @@
           if (!o || typeof o !== 'object') return;
           for (var i = 0; i < CASE_KEYS.length; i++) {
             var k = CASE_KEYS[i], m = o[k];
-            if (m && isFinite(m.yaw) && isFinite(m.pitch) && isFinite(m.dist) && Number(m.dist) > 0.5) {
+            if (m && isFinite(m.yaw) && isFinite(m.pitch) && isFinite(m.dist) && Number(m.dist) >= 2.2 && Number(m.dist) <= 25 && Number(m.pitch) >= -2 && Number(m.pitch) <= 85) {
               caseViewMem[k] = { yaw: Number(m.yaw), pitch: Number(m.pitch), dist: Number(m.dist) };
             }
           }
@@ -7311,14 +7942,40 @@
       // viewPitch：俯仰角（度），机位方向 y 分量 = sin(pitch)，正值表示相机高于目标点（俯视车身）。
       // dist 不在此表固定，仍按可见包围盒在屏幕上的投影占屏比动态定距。
       var CASE_VIEW_ANGLE = {
-        P13:   { yaw: 0,   pitch: 1.5,  name: 'P档三分屏·正车头' },
-        P7:    { yaw: 45,  pitch: 1.0,  name: 'P档七分屏·车头右前45°' },
-        PFull: { yaw: 22,  pitch: 2.0,  name: 'P档全屏·车头偏右22°' },
+        P13:   { yaw: 42.0, pitch: 5.0,  name: 'P档三分屏·左前3/4微俯视' },
+        P7:    { yaw: 37.0, pitch: 5.8,  name: 'P档七分屏·左前3/4微俯视' },
+        PFull: { yaw: 42.0, pitch: 5.0,  name: 'P档全屏·左前3/4微俯视' },
         N13:   { yaw: 180, pitch: 12.0, name: '非P档三分屏·正车尾抬高12°' },
-        /* beta44：非 P 档默认镜头按用户附图调整：七分屏=左后 3/4（图三），全屏=更偏左侧的左后 3/4（图二） */
         N7:    { yaw: 160, pitch: 12.0, name: '非P档七分屏·左后3/4（图三）' },
         NFull: { yaw: 145, pitch: 14.0, name: '非P档全屏·左后3/4（图二）' }
       };
+      var PARKED_WIDTH = { P13: 0.94, P7: 0.675, PFull: 0.58 };
+      var PARKED_OFF = {
+        P13:   { x: -0.075, y: -0.065 },
+        P7:    { x: -0.130, y: 0.025 },
+        PFull: { x: -0.080, y: 0.085 }
+      };
+      var PARKED_DEFAULTS = {
+        P13:   { yaw: 42.0, pitch: 5.0, width: 0.94,  offX: -0.075, offY: -0.065 },
+        P7:    { yaw: 37.0, pitch: 5.8, width: 0.675, offX: -0.130, offY: 0.025 },
+        PFull: { yaw: 42.0, pitch: 5.0, width: 0.58,  offX: -0.080, offY: 0.085 }
+      };
+      // 打开设置抽屉时的专属视角（2/3 屏为实调参数，全屏与 1/3 屏按同构图比例适配）
+      var DRAWER_CAM_PRESETS = {
+        P7:    { yaw: 42.0, pitch: 5.0, width: 0.66, offX: -0.225, offY: 0.000 },
+        PFull: { yaw: 42.0, pitch: 5.0, width: 0.48, offX: -0.185, offY: 0.020 },
+        P13:   { yaw: 42.0, pitch: 5.0, width: 0.72, offX: -0.210, offY: -0.020 }
+      };
+      var drawerCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      var drawerCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      // 打开后备箱时的专属视角（2/3 屏为实调参数，全屏与 1/3 屏按同构图比例适配）
+      var TRUNK_CAM_PRESETS = {
+        P7:    { yaw: -149.1, pitch: 3.9, width: 0.675, offX: -0.130, offY: 0.025 },
+        PFull: { yaw: -150.6, pitch: 3.9, width: 0.496, offX: -0.080, offY: 0.085 },
+        P13:   { yaw: -150.6, pitch: 3.9, width: 0.854, offX: -0.075, offY: -0.065 }
+      };
+      var trunkCamPos = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
+      var trunkCamTarget = { P13: new THREE.Vector3(), P7: new THREE.Vector3(), PFull: new THREE.Vector3() };
       function caseViewAngleOf(k) { return CASE_VIEW_ANGLE[k] || CASE_VIEW_ANGLE.P7; }
       function caseViewDir(k) {
         var a = caseViewAngleOf(k);
@@ -7348,7 +8005,7 @@
         var scrW = (window.screen && window.screen.width) ? window.screen.width : w;
         var scrH = (window.screen && window.screen.height) ? window.screen.height : h;
         var landscape = scrW >= scrH;
-        var fullAspect = landscape ? 1.55 : 0.56;          // 全屏（无分屏）窗口的理论宽高比
+        var fullAspect = landscape ? Math.max(2, scrW / scrH) : 0.56; // P7 全屏 2400×1200，首次启动也能区分两种分屏
         var ref = Math.max(window.__maxAspect, fullAspect);
         var rel = ref > 0 ? aspect / ref : 1;
         if (rel <= 0.5) return '13';    // 三分屏（1/3 宽，rel≈0.33~0.38）
@@ -7397,9 +8054,8 @@
         if (box.isEmpty()) return;
         var c = box.getCenter(new THREE.Vector3());
         var sz = box.getSize(new THREE.Vector3());
-        // 正左侧：车头朝向 +z、right=+x（驾驶员右侧），故车身正左侧 = 相机位于 +x 侧，dirVec=(1,0,0)，平视车身中部
-        // v2.2.4-beta23：镜头仰角抬高 8°（原为平视 dirVec=(1,0,0)），dirVec 加入 y 分量 sin(CHARGE_PITCH)
-        var dirVec = new THREE.Vector3(Math.cos(CHARGE_PITCH), Math.sin(CHARGE_PITCH), 0);
+        // 参考图/视频：纯正左侧平视（无俯仰），车影沉稳贴地，绿光背扫轮廓
+        var dirVec = new THREE.Vector3(1, 0, 0);
         var up = new THREE.Vector3(0, 1, 0);
         var viewDir = dirVec.clone().negate();
         var camRight = new THREE.Vector3().crossVectors(viewDir, up).normalize();
@@ -7419,17 +8075,12 @@
         }
         var tanV = Math.tan(camera.fov * Math.PI / 180 / 2);
         var tanH = tanV * (window.innerWidth / window.innerHeight);
-        var dV = yHalf / (tanV * 0.94);
-        var dH = xHalf / (0.98 * tanH); // 侧视：水平占屏目标 0.98，车身侧面基本撑满
-        var dDefault = Math.max(dV, dH) * 1.25 * 1.25 * 1.17; // v1.72：在 v1.71 的 1.40625 倍基础上拉远 30%（*1.17 → 1.828125 倍），方向/目标点不变
-        // v2.2.4-beta23：七分屏 / 全屏状态下充电镜头距离 = 七分屏 P 档默认视野距离（computeAllCasePoses 的 d7）；
-        //   三分屏保持原充电定距（窄屏侧视需更远才撑满），d7 尚未算出时回退原公式
-        var sm = getScreenMode();
-        var useCaseP7 = (sm === '7' || sm === 'full') && caseP7Dist > 0.5;
-        var d = useCaseP7 ? caseP7Dist : dDefault;
-        chargeHomeDist = d; // 供原生侧同步距离
+        var dV = yHalf / (tanV * 0.56);
+        var dH = xHalf / (0.76 * tanH); // 居中大气比例：车宽占屏约 76%，左右留白舒展不过满
+        var d = Math.max(dV, dH);
+        chargeHomeDist = d;
         chargeHomePos.copy(c).addScaledVector(dirVec, d);
-        chargeHomePos.y = c.y + d * Math.sin(CHARGE_PITCH); // v2.2.4-beta23：按仰角抬高（原平视仅 +0.02）
+        chargeHomePos.y = c.y + 0.04;
         chargeHomeTarget.copy(c);
         chargeHomeTarget.y = c.y;
       }
@@ -7489,19 +8140,48 @@
           caseDefaultTarget[key].copy(c);
           caseDefaultPos[key].copy(c).addScaledVector(caseViewDir(key), d);
         }
-        // P 档七分屏（车头右前 45°）：基准距离，后面各档按各自占屏目标推算
-        var ph = projHalf(caseViewDir('P7'));
-        var dH7 = ph.x / (0.43 * tanH);   // HOME_TARGET_H=0.43
-        var dV7 = ph.y / (tanV * 0.94);
-        var d7 = Math.max(dV7, dH7) * 0.8;
-        put('P7', d7);
-        caseP7Dist = d7; // v2.2.4-beta23：记录七分屏 P 档默认距离，供充电场景七分屏/全屏复用
-        // P 档全屏（车头偏右 22°）：距离 ×1.55，与七分屏拉开透视差
-        put('PFull', d7 * 1.55);
-        // P 档三分屏（正车头 0°）：窄屏按 0.714 水平占屏目标（车头正面贴边），距离 ×3
-        var ph13 = projHalf(caseViewDir('P13'));
-        var d13 = (ph13.x / (0.714 * tanH)) * 0.8;
-        put('P13', d13 * 3);
+        // P 档三分屏 / 七分屏 / 全屏：左前 3/4 微俯视角与占屏比例（统一走 CASE_VIEW_ANGLE 与 PARKED_WIDTH）
+        function putParked(k, width) {
+          var ang = caseViewAngleOf(k);
+          var ry = ang.yaw * Math.PI / 180, rp = ang.pitch * Math.PI / 180;
+          var hDir = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)).normalize();
+          var phHome = projHalf(hDir);
+          var dist = Math.max(phHome.x / (width * tanH), phHome.y / (0.42 * tanV));
+          if (!isFinite(dist) || dist <= 0.001) dist = 5.4;
+          caseDefaultTarget[k].copy(c);
+          caseDefaultPos[k].copy(c).addScaledVector(hDir, dist * Math.cos(rp));
+          caseDefaultPos[k].y = c.y + dist * Math.sin(rp);
+          return dist;
+        }
+        putParked('P13', PARKED_WIDTH.P13);
+        var d7 = putParked('P7', PARKED_WIDTH.P7);
+        caseP7Dist = d7;
+        putParked('PFull', PARKED_WIDTH.PFull);
+        // 同步计算三种屏宽打开设置抽屉及打开后备箱时的目标机位（统一基于关门车身包围盒，避免尾门抬起导致定距漂移）
+        ['P13', 'P7', 'PFull'].forEach(function (dk) {
+          var dc = DRAWER_CAM_PRESETS[dk];
+          if (dc) {
+            var ry = dc.yaw * Math.PI / 180, rp = dc.pitch * Math.PI / 180;
+            var hDir = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry)).normalize();
+            var ph = projHalf(hDir);
+            var dist = Math.max(ph.x / (dc.width * tanH), ph.y / (0.42 * tanV));
+            if (!isFinite(dist) || dist <= 0.001) dist = 5.4;
+            drawerCamTarget[dk].copy(c);
+            drawerCamPos[dk].copy(c).addScaledVector(hDir, dist * Math.cos(rp));
+            drawerCamPos[dk].y = c.y + dist * Math.sin(rp);
+          }
+          var tc = TRUNK_CAM_PRESETS[dk];
+          if (tc) {
+            var tryaw = tc.yaw * Math.PI / 180, trp = tc.pitch * Math.PI / 180;
+            var thDir = new THREE.Vector3(Math.sin(tryaw), 0, Math.cos(tryaw)).normalize();
+            var tph = projHalf(thDir);
+            var tdist = Math.max(tph.x / (tc.width * tanH), tph.y / (0.42 * tanV));
+            if (!isFinite(tdist) || tdist <= 0.001) tdist = 4.23;
+            trunkCamTarget[dk].copy(c);
+            trunkCamPos[dk].copy(c).addScaledVector(thDir, tdist * Math.cos(trp));
+            trunkCamPos[dk].y = c.y + tdist * Math.sin(trp);
+          }
+        });
         // 非 P 档（正车尾 180° / 车尾偏 20°）：距离沿用历史定距公式
         var dNonP = Math.max(sz.length() / 2 * 2.6, 3) * 1.3;
         put('N13', dNonP);
@@ -7524,9 +8204,11 @@
         console.log('[CASE] computeAllCasePoses box=' + (usingBase ? 'virtual(中心0,0.7,0/尺寸2.4x1.5x4.9)' : 'model') + ' ' + _sum.join(' '));
       }
       // v42：充电场景去光照辅助——备份/恢复全车材质 envMapIntensity（进入充电置 0，离开/退出还原）
+      var chargeGlassBackup = [];
       function backupChargeEnvIntensity() {
         chargeEnvIntensityBackup = [];
         chargeEnvIntensitySeen = {};
+        chargeGlassBackup = [];
         if (!model) return;
         model.traverse(function (o) {
           if (!o.isMesh) return;
@@ -7539,6 +8221,22 @@
             chargeEnvIntensitySeen[key] = true;
             chargeEnvIntensityBackup.push({ mat: m, v: (m.envMapIntensity !== undefined) ? m.envMapIntensity : 1 });
             m.envMapIntensity = 0;
+            var mn = (m.name || '').toLowerCase();
+            if (mn.indexOf('glass') >= 0 && mn.indexOf('display') < 0) {
+              chargeGlassBackup.push({
+                mat: m, color: m.color ? m.color.clone() : null, opacity: m.opacity,
+                transparent: m.transparent, transmission: m.transmission, depthWrite: m.depthWrite,
+                roughness: m.roughness, metalness: m.metalness, clearcoat: m.clearcoat, ccr: m.clearcoatRoughness
+              });
+              if (m.color) m.color.setHex(0x000000);
+              if (m.transmission !== undefined) m.transmission = 0;
+              m.opacity = 0.88; m.transparent = true; m.depthWrite = true;
+              if (m.roughness !== undefined) m.roughness = 0.02;
+              if (m.metalness !== undefined) m.metalness = 0.0;
+              if (m.clearcoat !== undefined) m.clearcoat = 1.0;
+              if (m.clearcoatRoughness !== undefined) m.clearcoatRoughness = 0.02;
+              m.needsUpdate = true;
+            }
           }
         });
       }
@@ -7547,8 +8245,21 @@
           var rec = chargeEnvIntensityBackup[i];
           if (rec.mat && rec.mat.envMapIntensity !== undefined) rec.mat.envMapIntensity = rec.v;
         }
+        for (var g = 0; g < chargeGlassBackup.length; g++) {
+          var gr = chargeGlassBackup[g];
+          if (!gr.mat) continue;
+          if (gr.color && gr.mat.color) gr.mat.color.copy(gr.color);
+          if (gr.transmission !== undefined) gr.mat.transmission = gr.transmission;
+          gr.mat.opacity = gr.opacity; gr.mat.transparent = gr.transparent; gr.mat.depthWrite = gr.depthWrite;
+          if (gr.roughness !== undefined) gr.mat.roughness = gr.roughness;
+          if (gr.metalness !== undefined) gr.mat.metalness = gr.metalness;
+          if (gr.clearcoat !== undefined) gr.mat.clearcoat = gr.clearcoat;
+          if (gr.ccr !== undefined) gr.mat.clearcoatRoughness = gr.ccr;
+          gr.mat.needsUpdate = true;
+        }
         chargeEnvIntensityBackup = [];
         chargeEnvIntensitySeen = {};
+        chargeGlassBackup = [];
       }
       // 恢复普通场景背景 / 倒影 / body class（充电场景离开或退出时调用）
       // keyHint 指定恢复场景（退出充电模式用 preChargeSkyKey）；缺省按 leave 规则：timeSyncOn 开启回当前时间场景，否则回进入前场景
@@ -7561,6 +8272,7 @@
         if (ambientLight && preChargeAmbient !== null) { ambientLight.intensity = preChargeAmbient; preChargeAmbient = null; }
         if (mainLight && preChargeMain !== null) { mainLight.intensity = preChargeMain; preChargeMain = null; }
         restoreChargeEnvIntensity(); // v42：恢复全车材质 envMapIntensity（充电场景置 0，离开/退出还原）
+        if (typeof tunePaintFinish === 'function') tunePaintFinish(currentSkyKey);
         if (carLightApply) carLightApply(true); // v42：恢复车灯（受用户设置 lightSwitchOn 约束，开关关闭则不亮）
         if (NATIVE && typeof AndroidFilament !== 'undefined') AndroidFilament.setLight(lightSwitchOn); // v42：原生侧车灯同步恢复
         // v1.57：恢复进入充电场景前的普通场景环境（纯黑环境仅在充电场景激活期间生效，不影响普通场景）
@@ -7577,31 +8289,20 @@
           return;
         }
         var key = rk || currentSkyKey;
-        var c = skyCache[key];
-        if (c) { if (c.bg) scene.background = c.bg; if (c.env) scene.environment = c.env; }
-        setBodySkyClass(key);
-        var cfg = getSkyCfg(key);
-        if (water) {
-          water.material.envMapIntensity = 1.5;
-          water.material.color.set(0x3a4c60);
-          reflColor.copy(water.material.color).multiplyScalar(cfg.reflDark !== undefined ? cfg.reflDark : REFL_DARK);
-          updateReflectionColor();
-        }
-        // v2.2.4-beta13：退出充电场景恢复 SU7 风格地面（真实反射 + 接触阴影）
-        if (reflectPlane) reflectPlane.visible = true;
-        if (contactShadow) { contactShadow.outer.visible = true; contactShadow.inner.visible = true; }
-        setReflectGain(cfg.reflGain !== undefined ? cfg.reflGain : 0.45);
-        if (key === 'night' && carLightApply) carLightApply(true);
-        updateSkyButtons();
+        applyEXRScene(key);
+        if (typeof setHorizonMode === 'function') setHorizonMode('sky');
       }
       // 进入充电场景：CSS 青绿渐变背景 + 正左侧镜头 + 无任何 Three.js 光源（v42：仅 CSS 绿色光照）
       function enterChargeScene() {
         if (!model || !chargeModeOn) return;
         chargeSceneActive = true;
+        if (doorLinkActive || doorLinkRestoreActive) dropDoorLinkForCase('enterChargeScene');
+        for (var _ci = 0; _ci < 6; _ci++) setDoorVisual(_ci, false, 0); // 进入充电场景合拢车门模型，不响应开门动画
         if (NATIVE && typeof AndroidFilament !== 'undefined') AndroidFilament.enterChargeScene(); // 原生侧压暗 IBL、切纯黑天空、正左侧机位
         chargeSkyBackup = currentSkyKey; // 记录进入充电场景时的普通场景（离开时恢复）
-        document.body.classList.remove('sky-daylight', 'sky-twilight', 'sky-night');
+        document.body.classList.remove('sky-morning', 'sky-daylight', 'sky-twilight', 'sky-night');
         document.body.classList.add('charge-scene');
+        if (typeof setHorizonMode === 'function') setHorizonMode('charge');
         scene.background = null; // 画布透明，露出 CSS 青绿径向渐变背景
         // v42：进入充电场景去掉所有 3D 光照（环境光/方向光/IBL 环境贴图/车灯/SpotLight 等），
         //       仅保留 body.charge-scene 的 CSS 青绿光照；环境贴图置 null、材质 envMapIntensity 置 0，
@@ -7609,6 +8310,7 @@
         if (preChargeEnv === undefined) preChargeEnv = scene.environment;
         scene.environment = null;
         backupChargeEnvIntensity(); // v42：全车材质 envMapIntensity → 0（无 IBL 间接光照）
+        if (typeof tunePaintFinish === 'function') tunePaintFinish(currentSkyKey);
         if (water) {
           water.material.envMapIntensity = 0;
           water.material.color.set(0x14382b);
@@ -7625,7 +8327,7 @@
         if (ambientLight) ambientLight.intensity = 0; // v42：环境光完全关闭（原 0.06 → 0）
         if (mainLight) mainLight.intensity = 0;       // 主光保持关闭（原 v2.11 已为 0）
         if (chargeSpot) chargeSpot.visible = false;   // v42：关闭青绿 SpotLight（不再提供轮廓光照）
-        if (carLightApply) carLightApply(false);      // v42：关闭车灯（light_on 网格隐藏，倒影同步）
+        if (carLightApply) carLightApply(true); // 保留前贯穿灯与尾灯微亮（与参考视频一致）
         if (NATIVE && typeof AndroidFilament !== 'undefined') AndroidFilament.setLight(false); // v42：原生侧车灯同步关闭
         computeChargeHomePose(); // 正左侧镜头
         setLyricAngleDeg(75); // v1.70：充电场景歌词摆到 75° 方向位置（车尾中间锚点）
@@ -7659,6 +8361,8 @@
         }
         if (chargeSpot) chargeSpot.visible = false;
         restoreNormalScene(); // 恢复普通场景背景 / 倒影 / body class
+        syncVisualDoorsFromState(); // 离开充电场景后按实际车辆门状态同步 3D 车门
+        if (doorLinkPriority()) updateDoorLinkView();
         updateChargeInfoModule(); // v1.65：离开充电场景隐藏充电信息
         chargeLeaveTs = Date.now(); // 开始 5 秒无镜头操作回归计时
         updateChargeModeBtn();
@@ -7672,6 +8376,7 @@
           return;
         }
         chargeModeOn = true;
+        chargeManualOn = !!manual;
         chargeSuppressAuto = false; // 进入充电模式即恢复自动（手动开启视为用户明确要充电模式）
         preChargeSkyKey = currentSkyKey;
         preChargeCamPos.copy(camera.position);
@@ -7683,22 +8388,25 @@
       function exitChargeMode(manual) {
         if (!chargeModeOn) return;
         chargeModeOn = false;
+        chargeManualOn = false;
+        chargeConfirmSince = 0;
+        chargeConfirmSnaps = 0;
+        chargeConfirmLastTs = 0;
         chargeSceneActive = false;
         if (chargeSpot) chargeSpot.visible = false;
         if (manual) chargeSuppressAuto = true; // 手动关闭：本次充电会话（当前连续充电过程）不再自动进入
         restoreNormalScene(preChargeSkyKey); // 恢复进入充电模式前的普通场景
+        syncVisualDoorsFromState(); // 退出充电模式后按实际车辆门状态同步 3D 车门
         updateChargeInfoModule(); // v1.65：退出充电模式隐藏充电信息
         // 恢复进入充电模式前的镜头位置（退出是明确动作，直接复位；取消未完成的普通归位缓动避免目标打架）
         if (NATIVE) {
       // v2.2.3：退出充电后按当前 caseKey 归位到角度表对应机位，不再用 cameraPreset(0) 统一 38°/7.2
       applyCaseDefault(getCaseKey());
     } else {
-          isTweening = false;
-          controls.enabled = true;
-          camera.position.copy(preChargeCamPos);
-          controls.target.copy(preChargeCamTarget);
-          controls.update();
+          beginTween();
+          resetTimer();
         }
+        if (doorLinkPriority()) updateDoorLinkView();
         updateChargeModeBtn();
         if (statusEl) statusEl.textContent = manual ? '充电模式：已关闭（本次充电不再自动进入）' : '充电模式：已退出（断开充电）';
       }
@@ -7872,7 +8580,7 @@
         } catch (eCV) { return null; }
         while (yawDeg <= -180) yawDeg += 360;
         while (yawDeg > 180) yawDeg -= 360;
-        if (!(dist > 0.5) || !isFinite(yawDeg) || !isFinite(pitchDeg)) return null;
+        if (!(dist >= 2.2 && dist <= 25) || !isFinite(yawDeg) || !isFinite(pitchDeg) || pitchDeg < -2 || pitchDeg > 85) return null;
         return { yaw: Math.round(yawDeg * 100) / 100, pitch: Math.round(pitchDeg * 100) / 100, dist: Math.round(dist * 1000) / 1000 };
       }
       function rememberCurrentView() {
@@ -7902,7 +8610,7 @@
       // 档位变化处理：进入非 P 切到非 P 默认镜头，回 P 档恢复 P 档视角与歌词；并联动充电模式
       function onGearChanged(p) {
         isP = p;
-        lastGearP = p; // v1.55：记录已知档位供充电按钮/自动进入判断（ADB 读不到档位时保持默认 true）
+        if (typeof setHorizonDriving === 'function') setHorizonDriving(!p);
         console.log('[GEAR] onGearChanged p=' + p + ' model=' + (!!model) + ' chargeSceneActive=' + chargeSceneActive + ' dMapOn=' + dMapOn + ' mode=' + getScreenMode() + ' inner=' + window.innerWidth + 'x' + window.innerHeight + ' screen=' + (window.screen ? window.screen.width : 0) + ' dpr=' + (window.devicePixelRatio || 1));
         // v2.x：D档地图——档位翻转时按开关与连接状态执行过渡动画+HOME/拉起前台（不依赖 3D model）；
         // dMapTakeOver=true 表示 P→非P 已启动过渡动画（视角交给动画，跳过默认视角归位，不污染 6 情况视角记录）
@@ -8158,6 +8866,11 @@
         model.position.y = -groundBox.min.y;
         // 需求4：默认视角旋转180°（车头由右前改左前，匹配旧模型默认朝向）
         model.rotation.y = Math.PI;
+        // P7 SHOW 扩展：把前后新能源车牌挂到车模根节点；必须在 buildReflection 之前，
+        // 这样镜像倒影、真实地面反射以及后续 SR 3D 图层都会自然带上车牌。
+        try {
+          if (window.__P7CarPlate && typeof window.__P7CarPlate.attach === 'function') window.__P7CarPlate.attach(model);
+        } catch (ePlate) { console.log('[PLATE] attach failed: ' + (ePlate && ePlate.message)); }
         // v2.3.0beta36 r6：缓存稳定车身基准盒（此时车门未动、adasPad 未添加；只统计可见车身网格并跳过 camIgnore 辅助件）
         try {
           model.updateMatrixWorld(true);
@@ -8200,6 +8913,73 @@
         applySavedTrimsToModel();
         // v2.2.4：车轮转动动画初始化（GLB 内置 WheelSpin_* clip，默认 timeScale=0 静止）
         initWheelSpin(gltf);
+        if (water) water.visible = false;
+        if (reflectPlane) reflectPlane.visible = false;
+        if (reflection) reflection.visible = false;
+        if (contactShadow) { contactShadow.outer.visible = false; contactShadow.inner.visible = false; }
+        try {
+          if (!NATIVE && typeof addContactShadow === 'function') addContactShadow(scene, getVisibleBounds(model));
+        } catch (eCS) { console.error('[SHADOW] addContactShadow fail ' + (eCS && eCS.message)); }
+        window.__p7 = { scene: scene, model: model, renderer: renderer, camera: camera, controls: controls, paint: function () { return paintMeshes; }, setDoor: setDoorByIndex, doorState: function () { return doorState.slice(); } };
+        window.__p7CamTune = {
+          get: function () {
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            var a = caseViewAngleOf(k);
+            var off = PARKED_OFF[k] || PARKED_OFF.P7;
+            var tgt = caseDefaultTarget[k] || controls.target;
+            var pos = caseDefaultPos[k] || camera.position;
+            return { caseKey: k, yaw: a.yaw, pitch: a.pitch, width: PARKED_WIDTH[k], offX: off.x, offY: off.y, dist: +pos.distanceTo(tgt).toFixed(3) };
+          },
+          set: function (o) {
+            if (!o) return;
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            if (isFinite(o.yaw)) CASE_VIEW_ANGLE[k].yaw = +o.yaw;
+            if (isFinite(o.pitch)) CASE_VIEW_ANGLE[k].pitch = +o.pitch;
+            if (isFinite(o.width)) PARKED_WIDTH[k] = +o.width;
+            var off = PARKED_OFF[k] || (PARKED_OFF[k] = { x: -0.105, y: 0.08 });
+            if (isFinite(o.offX)) off.x = +o.offX;
+            if (isFinite(o.offY)) off.y = +o.offY;
+            computeAllCasePoses();
+            if (isP && !chargeSceneActive && !doorLinkActive) {
+              isTweening = false;
+              camera.position.copy(caseDefaultPos[k]);
+              controls.target.copy(caseDefaultTarget[k]);
+              controls.update();
+              var _drTune = Math.max(0, Math.min(1, drawerRatio || 0));
+              window._p7OffX = off.x * window.innerWidth - minimapCamShiftPx() * (1 - _drTune);
+              window._p7OffY = off.y * window.innerHeight;
+              camera.setViewOffset(window.innerWidth, window.innerHeight, window._p7OffX, window._p7OffY, window.innerWidth, window.innerHeight);
+            }
+            return this.get();
+          },
+          readLive: function () {
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            var tgt = controls.target;
+            var v = camera.position.clone().sub(tgt);
+            var d = v.length();
+            var horiz = Math.hypot(v.x, v.z);
+            var yaw = +(Math.atan2(v.x, v.z) * 180 / Math.PI).toFixed(1);
+            var pitch = +(Math.atan2(v.y, horiz) * 180 / Math.PI).toFixed(1);
+            var defD = caseDefaultPos[k] ? caseDefaultPos[k].distanceTo(caseDefaultTarget[k]) : d;
+            var width = +(PARKED_WIDTH[k] * (defD / Math.max(d, 0.5))).toFixed(3);
+            width = Math.max(0.45, Math.min(1.25, width));
+            var off = PARKED_OFF[k] || PARKED_OFF.P7;
+            return { caseKey: k, yaw: yaw, pitch: pitch, width: width, offX: off.x, offY: off.y, dist: +d.toFixed(3) };
+          },
+          reset: function () {
+            var m = getScreenMode();
+            var k = 'P' + (m === 'full' ? 'Full' : m);
+            var d = PARKED_DEFAULTS[k] || PARKED_DEFAULTS.P7;
+            CASE_VIEW_ANGLE[k].yaw = d.yaw;
+            CASE_VIEW_ANGLE[k].pitch = d.pitch;
+            PARKED_WIDTH[k] = d.width;
+            PARKED_OFF[k] = { x: d.offX, y: d.offY };
+            return this.set({});
+          }
+        };
         console.log('WHEELSPIN env NATIVE=' + NATIVE + ' modelVisible=' + !!(model && model.visible) + ' nativeApi=' + (typeof AndroidFilament !== 'undefined' ? Object.getOwnPropertyNames(AndroidFilament).join(',') : 'none'));
         if (NATIVE && reflection) reflection.visible = false; // 原生模式下隐藏 Three.js 倒影，避免遮挡 Filament 车模
         if (NATIVE && water) water.visible = false; // 原生模式下隐藏水面网格，避免遮挡 Filament 车模底部
@@ -8220,16 +9000,24 @@
 
         // v2.2.2 修复：位姿缺失时 copy(undefined) 会抛 TypeError，把 onLoad 后半段（灯光/交互绑定）全部中断，
         // 因此改为先校验再应用，缺失则回退 homePos（加载前的自适应机位）。
+        // 清除模型加载完成前可能残留的无效缓动/门恢复状态，防止加载后被拉回 (0,0,0) 车底
+        isTweening = false;
+        doorLinkRestoreActive = false;
         var _loadKey = getCaseKey();
         var _lp = effectiveCasePos(_loadKey), _lt = effectiveCaseTarget(_loadKey);
-        if (_lp && _lt && isFinite(_lp.x)) {
+        if (!_lp || !_lt || !isFinite(_lp.x) || _lp.distanceTo(_lt) < 1.2 || _lp.y < 0.2) {
+          _lp = caseDefaultPos[_loadKey]; _lt = caseDefaultTarget[_loadKey];
+        }
+        if (_lp && _lt && isFinite(_lp.x) && _lp.distanceTo(_lt) >= 1.2 && _lp.y >= 0.2) {
           camera.position.copy(_lp);
           controls.target.copy(_lt);
         } else {
-          console.log('[CASE] load pose missing k=' + _loadKey + ' → fallback homePos');
+          console.log('[CASE] load pose invalid k=' + _loadKey + ' → fallback homePos');
           camera.position.copy(homePos);
           controls.target.copy(homeTarget);
         }
+        camera.lookAt(controls.target);
+        controls.enabled = !NATIVE && !chargeSceneActive;
         controls.update();
         try { updateViewModeBtns(); } catch (eVMInit) { } // beta44：启动即同步「记忆角度」按钮高亮状态
         updateDoorLinkView(); // v48：模型就绪后若门已开（ADB 同步或手动），立即应用车门联动视角
@@ -8445,6 +9233,10 @@
           });
           renderer.domElement.addEventListener('click', function (ev) {
             if (lyricSuppressClick) { lyricSuppressClick = false; return; } // v1.45：拖动后抑制误触开灯/记录视角
+            if (typeof drawerClosedByOutsideTs === 'number' && performance.now() - drawerClosedByOutsideTs < 400) {
+              lastTapTime = 0;
+              return;
+            }
             var now = performance.now();
             // v1.46：歌词区域点击仅拦截（不再双击进入拖动模式）；位置编辑由设置页"歌词位置编辑"开关控制
             if (lyricHitTest(ev.clientX, ev.clientY)) {
@@ -8496,7 +9288,7 @@
 
 
 // ---------- v2.15(beta6)：胎压常驻显示（地面 3D Sprite，样式同步场景时间字体 #clockTime） ----------
-        var tpmsSprites = null;
+        tpmsSprites = null;
         var tpmsSpriteNames = ['fl', 'fr', 'rl', 'rr'];
         var tpmsLastTs = -1;
         function getVisibleWheelMeshes() {
@@ -8544,26 +9336,44 @@
         function refreshTpmsPose() {
           if (!model || !scene) return;
           if (!tpmsSprites) createTpmsSprites();
-          var b = new THREE.Box3().setFromObject(model);
+          model.updateMatrixWorld(true);
+          var b = getVisibleBounds(model);
           var c = b.getCenter(new THREE.Vector3());
           var sz = b.getSize(new THREE.Vector3());
-          var s = Math.max(sz.x, sz.z) || 1;
-          if (!isFinite(s) || s <= 0) return; // 数值防御
-          // v2.0.9：修正胎压左右显示互换。车头朝向 +z、左 +x、右 -x（GLB 内左=-x，加载后 model.rotation.y=PI 镜像一次；
-          //   世界坐标左侧=+x 与 NFull 侧视 dir(1,0,0)、v54 门联动「左前=(+x,+z)」一致）；四轮锚点 x/z 取包围盒外缘 0.46 系数（轮胎外侧）
-          // v2.15(beta7)：每个数字沿车横向外侧再偏移 s*0.1（约 0.4~0.6m），与对应轮毂中心线保持清晰间距；
-          // 偏移以车身横向为准，前轮转向旋转不影响方向（锚点基于车身包围盒，不随轮毂旋转）
-          var outShift = s * 0.1;
-          var anchors = [
-            { x: c.x + sz.x * 0.46 + outShift, z: c.z + sz.z * 0.46 }, // FL 前左（车头 +z / 车左 +x）
-            { x: c.x - sz.x * 0.46 - outShift, z: c.z + sz.z * 0.46 }, // FR 前右（车头 +z / 车右 -x）
-            { x: c.x + sz.x * 0.46 + outShift, z: c.z - sz.z * 0.46 }, // RL 后左（车尾 -z / 车左 +x）
-            { x: c.x - sz.x * 0.46 - outShift, z: c.z - sz.z * 0.46 }  // RR 后右（车尾 -z / 车右 -x）
-          ];
-          var y = b.min.y + 0.45; // v2.15(beta6)：锚点抬高到轮心附近，避免贴地被车模遮挡
+          if (!isFinite(sz.x) || sz.x <= 0 || !isFinite(sz.z) || sz.z <= 0) return;
+
+          // 实测四个可见轮毂网格的世界包围盒，精准贴合四轮外侧轮心附近（0:FL 1:FR 2:RL 3:RR）
+          var slots = [null, null, null, null];
+          var wheelMeshes = getVisibleWheelMeshes();
+          var wb = new THREE.Box3();
+          var wc = new THREE.Vector3();
+          for (var wi = 0; wi < wheelMeshes.length; wi++) {
+            var wm = wheelMeshes[wi];
+            if (!wm) continue;
+            wb.setFromObject(wm);
+            if (wb.isEmpty()) continue;
+            wb.getCenter(wc);
+            if (!isFinite(wc.x) || !isFinite(wc.y) || !isFinite(wc.z)) continue;
+            var idx = (wc.z >= c.z ? 0 : 2) + (wc.x >= c.x ? 0 : 1);
+            if (!slots[idx]) {
+              slots[idx] = { cx: wc.x, cy: wc.y, cz: wc.z, minX: wb.min.x, maxX: wb.max.x };
+            }
+          }
+          // 兜底按 P7 真实轴距比例定位（前轮 +0.325L / 后轮 -0.285L）
+          var fallbackOuterX = sz.x * 0.48;
+          var fallbackFrontZ = c.z + sz.z * 0.325;
+          var fallbackRearZ = c.z - sz.z * 0.285;
+          var fallbackCy = b.min.y + 0.34;
           for (var i = 0; i < 4; i++) {
-            tpmsSprites[i].position.set(anchors[i].x, y, anchors[i].z);
-            tpmsSprites[i].scale.set(s * 0.18, s * 0.18 * (160 / 512), 1); // v2.15(beta6)：收敛到轮距尺度，四数字互不重叠
+            var isLeft = (i === 0 || i === 2);
+            var isFront = (i === 0 || i === 1);
+            var sl = slots[i];
+            var px = sl ? (isLeft ? (sl.maxX + 0.24) : (sl.minX - 0.24))
+                        : (isLeft ? (c.x + fallbackOuterX + 0.24) : (c.x - fallbackOuterX - 0.24));
+            var py = (sl ? sl.cy : fallbackCy) + 0.06;
+            var pz = sl ? sl.cz : (isFront ? fallbackFrontZ : fallbackRearZ);
+            tpmsSprites[i].position.set(px, py, pz);
+            tpmsSprites[i].scale.set(0.54, 0.54 * (160 / 512), 1);
           }
           if (tpmsOn) updateTpmsSprites();
         }
@@ -8575,37 +9385,45 @@
             canvas.width = 512; canvas.height = 160;
             var tex = new THREE.CanvasTexture(canvas);
             tex.minFilter = THREE.LinearFilter;
-            var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: true }); // v2.15(beta7)：恢复深度测试，近侧可见、远侧被车体正确遮挡
+            var mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: tpmsFadeAlpha, depthWrite: false, depthTest: true }); // v2.15(beta7)：恢复深度测试，近侧可见、远侧被车体正确遮挡
             var sp = new THREE.Sprite(mat);
             sp.renderOrder = 10; // v2.15(beta7)：较低绘制序，避免与车窗等透明对象排序异常
-            sp.visible = false;
+            sp.visible = tpmsFadeAlpha > 0.01;
             scene.add(sp);
             tpmsSprites.push(sp);
           }
           refreshTpmsPose();
         }
-        // 绘制单个胎压数字：font-family/字重/颜色与场景时间 #clockTime 完全同步（daylight 灰字去描边，其余白字）
-        // #clockTime CSS：font-family "Segoe UI","Microsoft YaHei",system-ui,sans-serif; font-weight 600; 白；daylight rgba(115,115,115,0.85)
+        function tpmsPillPath(ctx, x, y, w, h, r) {
+          var rr = Math.min(r, w * 0.5, h * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(x + rr, y);
+          ctx.arcTo(x + w, y, x + w, y + h, rr);
+          ctx.arcTo(x + w, y + h, x, y + h, rr);
+          ctx.arcTo(x, y + h, x, y, rr);
+          ctx.arcTo(x, y, x + w, y, rr);
+          ctx.closePath();
+        }
+        // 绘制单个胎压数字：贴合轮胎的圆角胶囊底板 + 高可读数值（兼容旧版 Android WebView）
         function drawTpmsSprite(idx, txt) {
           var sp = tpmsSprites[idx];
           if (!sp) return;
           var canvas = sp.material.map.image;
           var ctx = canvas.getContext('2d');
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          var day = (currentSkyKey === 'daylight');
-          var twi = (currentSkyKey === 'twilight');
-          ctx.font = '600 92px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
+          var bright = (currentSkyKey === 'daylight' || currentSkyKey === 'morning');
+          var pw = 456, ph = 122, px = (canvas.width - pw) * 0.5, py = (canvas.height - ph) * 0.5;
+          tpmsPillPath(ctx, px, py, pw, ph, ph * 0.5);
+          ctx.fillStyle = bright ? 'rgba(248, 252, 255, 0.86)' : 'rgba(12, 22, 38, 0.78)';
+          ctx.fill();
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = bright ? 'rgba(16, 41, 66, 0.24)' : 'rgba(180, 214, 255, 0.34)';
+          ctx.stroke();
+          ctx.font = '600 72px MiSans, "Segoe UI", "Microsoft YaHei", system-ui, sans-serif';
           ctx.textBaseline = 'middle';
           ctx.textAlign = 'center';
-          // v2.15(beta8)：daylight 与其他场景一致——白字 + 黑色描边（亮背景可读，歌词同款）
-          if (day || twi) {
-            ctx.lineWidth = 10; ctx.strokeStyle = 'rgba(0,0,0,0.9)'; ctx.strokeText(txt, 256, 80);
-          } else {
-            // night：白字 + 柔和阴影（歌词同款）
-            ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 4;
-          }
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(txt, 256, 80);
+          ctx.fillStyle = bright ? '#102942' : '#f3f8ff';
+          ctx.fillText(txt, canvas.width * 0.5, canvas.height * 0.5 + 2);
           sp.material.map.needsUpdate = true;
         }
         function updateTpmsSprites() {
@@ -8618,7 +9436,7 @@
           }
         }
         // v2.15(beta8)：胎压打开前的视角快照（用于关闭时恢复原视角）
-        var tpmsViewSaved = null;
+        tpmsViewSaved = null;
         function applyTpmsTopView() {
           if (!model) return;
           var box = new THREE.Box3();
@@ -8673,10 +9491,9 @@
         function toggleTpms(force, keepView) {
           var on = (force !== undefined) ? !!force : !tpmsOn;
           tpmsOn = on;
-          try { if (!tpmsSprites) refreshTpmsPose(); } catch (e) { console.log('TPMS refresh err ' + (e && e.message)); } // 模型未加载时保持 null，下方判空跳过
-          if (tpmsSprites && tpmsSprites.length) { // v2.15(beta9)：tpmsSprites 可能为 null（模型未加载/加载失败），判空避免 TypeError 中断
-            for (var i = 0; i < tpmsSprites.length; i++) tpmsSprites[i].visible = on;
-          }
+          try {
+            if (!tpmsSprites || on) refreshTpmsPose();
+          } catch (e) { console.log('TPMS refresh err ' + (e && e.message)); } // 模型未加载时保持 null，下方判空跳过
           if (on) {
             updateTpmsSprites();
             tpmsLastTs = (window.__tpmsData && window.__tpmsData.ts) || -1;
@@ -8767,10 +9584,42 @@
       function resetTimer() { lastActivity = Date.now(); showUI(); }
       var tweenStartTs = 0; // v31：归位缓动开始时间，用于 3s 超时兜底（防 NaN 目标导致 controls 永久锁死）
       var tweenLogged = false; // v202：归位缓动诊断日志一次性标记（每轮缓动只打一次）
-      function beginTween() { lensReset(); isTweening = true; controls.enabled = false; tweenStartTs = performance.now(); tweenLogged = false; console.log('[CASE] beginTween'); }
+      function beginTween(isIdle) {
+        lensReset();
+        isIdleReturnTween = !!isIdle;
+        if (typeof pCamDragging !== 'undefined') pCamDragging = false;
+        isTweening = true;
+        controls.enabled = false;
+        tweenStartTs = performance.now();
+        tweenLogged = false;
+        console.log('[CASE] beginTween');
+      }
       // beta14：胎压视角运镜过渡目标（进入/退出胎压视角时由 toggleTpms 写入；主循环优先运行至该目标，收敛或超时后清空）
       var tpmsTweenPos = null;
       var tpmsTweenTarget = null;
+      var tpmsSprites = null;
+      var tpmsViewSaved = null;
+      var tpmsFadeAlpha = 0;
+      function tpmsCameraOwned() {
+        return !!(tpmsTweenPos || tpmsViewSaved);
+      }
+      function tickTpmsFade(dt) {
+        if (!tpmsSprites || !tpmsSprites.length) return;
+        var tgt = tpmsOn ? 1 : 0;
+        if (Math.abs(tgt - tpmsFadeAlpha) > 0.004) {
+          tpmsFadeAlpha += (tgt - tpmsFadeAlpha) * Math.min(1, dt * 7.5);
+          if (Math.abs(tgt - tpmsFadeAlpha) <= 0.004) tpmsFadeAlpha = tgt;
+        } else {
+          tpmsFadeAlpha = tgt;
+        }
+        var vis = tpmsFadeAlpha > 0.01;
+        for (var i = 0; i < tpmsSprites.length; i++) {
+          var sp = tpmsSprites[i];
+          if (!sp) continue;
+          sp.visible = vis;
+          if (sp.material) sp.material.opacity = tpmsFadeAlpha;
+        }
+      }
 
       // ---------- 左侧滑出式设置浮窗（drawer）----------
       // 布局：33vw 宽、左侧滑入；交互：浮窗本体跟手拖回 + 关闭按钮，展开/收起由时钟点击（setDrawerOpen）触发；
@@ -8816,12 +9665,13 @@
       //   controls.target 保持为车辆中心 → 旋转、缩放仍严格围绕车辆本身，不被归位机位/长焦/车内镜头系统污染。
       var DRAWER_CAM_SHIFT_PX = 0;      // 当前已应用的投影右移像素（0 表示未生效）
       var DRAWER_CAM_SHIFT_EPS = 0.05;  // 变化小于 0.05px 不重建投影矩阵（避免每帧无谓重算）
-      // beta36：镜头中心右移量 = 抽屉滑出的一半（仅七分屏/全屏） + 小地图窗口宽度的 1/3（地图显示时）
+      // 打开设置面板时以设置抽屉镜头位移为准，按 drawerRatio 平滑过渡，避免与小地图右移叠加导致车身出界
       function drawerCamShiftTargetPx() {
         var m = getScreenMode();
-        var base = (m === '7' || m === 'full') ? (DRAWER_W_PX * drawerRatio) * 0.5 : 0;
-        base += minimapCamShiftPx();
-        return base;
+        var openShift = (m === '7' || m === 'full') ? (DRAWER_W_PX * 0.5) : 0;
+        var mShift = minimapCamShiftPx();
+        var dr = Math.max(0, Math.min(1, drawerRatio || 0));
+        return mShift * (1 - dr) + openShift * dr;
       }
 
       // beta38：小地图滑入进度 0..1——镜头右移量按该比例线性施加，
@@ -8860,23 +9710,25 @@
       window.__applyMinimapCamShift = function () { try { applyDrawerCamShift(true); } catch (e) { } };
       function applyDrawerCamShift(force) {
         if (typeof camera === 'undefined' || !camera) return;
+        // 暮光版在 P 档非充电/非胎压占镜/非车内时，由 animate() 按 drawerRatio 连续混合 setViewOffset，避免跳变
+        if (typeof isP !== 'undefined' && isP && !chargeSceneActive && !LENS.inCar && !LENS.anim && !tpmsCameraOwned()) return;
         var px = drawerCamShiftTargetPx();
-        if (!force && Math.abs(px - DRAWER_CAM_SHIFT_PX) < DRAWER_CAM_SHIFT_EPS) return;
-        // v2.3.0beta15：视口尺寸优先取渲染画布实际 CSS 尺寸（与 onResize 写入 camera.aspect 的口径一致）。
-        //   setViewOffset 会顺带把 camera.aspect 改写成 fullWidth/fullHeight；若用 innerWidth/innerHeight
-        //   而画布尺寸与之不一致（模拟器/窗口缩放场景），aspect 被改写后画面会被压扁/缩放，看起来像镜头“往后”。
         var el = (typeof renderer !== 'undefined' && renderer && renderer.domElement) ? renderer.domElement : null;
         var w = (el && el.clientWidth > 10) ? el.clientWidth : window.innerWidth;
         var h = (el && el.clientHeight > 10) ? el.clientHeight : window.innerHeight;
         if (!(w > 10) || !(h > 10)) return;   // 切屏瞬间视口未就绪，跳过，下次调用自愈
+        var chgDy = (typeof chargeSceneActive !== 'undefined' && chargeSceneActive) ? (((w / h) < 1.1 ? -0.07 : -0.10) * h) : 0;
+        if (!force && Math.abs(px - DRAWER_CAM_SHIFT_PX) < DRAWER_CAM_SHIFT_EPS && (!chgDy || Math.abs((window._p7OffY || 0) - chgDy) < 0.5)) return;
         DRAWER_CAM_SHIFT_PX = px;
         window.__P7_CAM_SHIFT_PX = px;   // v2.2.25-beta41：暴露相机投影右移像素，供车道指引浮窗对齐相机画面中心
-        if (px < DRAWER_CAM_SHIFT_EPS) {
+        window._p7OffX = -px;
+        window._p7OffY = chgDy;
+        if (px < DRAWER_CAM_SHIFT_EPS && !chgDy) {
           if (camera.view && camera.view.enabled) camera.clearViewOffset(); // 完全收起：清除偏移，投影回到标准
           return;
         }
         // offsetX 取负：视锥窗口左移 → 画面内容整体右移 px 像素（环绕点落在屏幕中心右侧 px 处）
-        camera.setViewOffset(w, h, -px, 0, w, h);
+        camera.setViewOffset(w, h, -px, chgDy, w, h);
       }
 
       function applyDrawerTransform() {
@@ -8909,11 +9761,16 @@
         animateDrawerTo(drawerRatio > 1 / 3); // 超过 1/3 浮窗宽则展开，否则收起
       }
       function animateDrawerTo(open) {
-        // beta14：抽屉收起（关闭按钮点击 / 拖回收起）即视为关闭车辆状态页——同步退出胎压显示并恢复进入前视角
+        // beta14：抽屉收起（关闭按钮点击 / 拖回收起 / 点空白收起）即视为关闭车辆状态页——同步退出胎压显示
         if (!open) exitVehiclePage();
-        drawerOpen = open;
+        var changed = (drawerOpen !== !!open);
+        drawerOpen = !!open;
         drawerEl.style.transition = 'none'; // 动画由 JS rAF 驱动（需逐帧联动 3D）
-        drawerAnim = { from: drawerRatio, to: open ? 1 : 0, t0: performance.now(), dur: 260 };
+        drawerAnim = { from: drawerRatio, to: open ? 1 : 0, t0: performance.now(), dur: 360 };
+        // P 档打开/关闭设置或车辆状态面板时，平滑球面运镜至面板专属视角并平滑回正
+        if (changed && !NATIVE && isP && !chargeSceneActive && !doorLinkActive && !tpmsCameraOwned() && !LENS.inCar && !LENS.anim) {
+          beginTween();
+        }
       }
 
       // 拖拽事件：左滑弹出已取消（时钟点击替代），仅展开态浮窗本体单指/鼠标拖回
@@ -8944,6 +9801,61 @@
       });
       window.addEventListener('mousemove', function (e) { if (drawerDrag) moveDrawerDrag(e.clientX); });
       window.addEventListener('mouseup', function (e) { if (drawerDrag) endDrawerDrag(e.clientX); });
+
+      // 点击设置/车辆状态面板外的空白区域时自动关闭当前面板（仅轻点闭合，滑动旋转 3D 车模不关闭）
+      var drawerOutsideTap = null;
+      var drawerClosedByOutsideTs = 0;
+      function isOutsideDrawerBlankTarget(target) {
+        if (!target || typeof target.closest !== 'function') return false;
+        if (target.closest('#drawer, #quickEntryRow, #songMeta')) return false;
+        var ab = document.getElementById('aboutOverlay');
+        if (ab && ab.classList.contains('open')) return false;
+        var nm = document.getElementById('nameEditMask');
+        if (nm && nm.style.display && nm.style.display !== 'none') return false;
+        var ldb = document.getElementById('ldbPanel');
+        if (ldb && ldb.classList.contains('show') && target.closest('#ldbPanel')) return false;
+        if (target.closest('#mmCleanConfirmMask')) return false;
+        return true;
+      }
+      window.addEventListener('pointerdown', function (e) {
+        if (e.isPrimary === false || (e.pointerType === 'mouse' && e.button !== 0)) {
+          drawerOutsideTap = null;
+          return;
+        }
+        if (drawerOpen && drawerRatio > 0.15 && isOutsideDrawerBlankTarget(e.target)) {
+          drawerOutsideTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+        } else {
+          drawerOutsideTap = null;
+        }
+      }, { passive: true });
+      window.addEventListener('pointermove', function (e) {
+        if (drawerOutsideTap && e.pointerId === drawerOutsideTap.id) {
+          if (Math.hypot(e.clientX - drawerOutsideTap.x, e.clientY - drawerOutsideTap.y) > 10) {
+            drawerOutsideTap = null;
+          }
+        }
+      }, { passive: true });
+      window.addEventListener('pointercancel', function () {
+        drawerOutsideTap = null;
+        if (typeof pCamDragging !== 'undefined') pCamDragging = false;
+      }, { passive: true });
+      window.addEventListener('pointerup', function (e) {
+        if (typeof pCamDragging !== 'undefined') pCamDragging = false;
+        if (!drawerOutsideTap || e.pointerId !== drawerOutsideTap.id) return;
+        var tap = drawerOutsideTap;
+        drawerOutsideTap = null;
+        if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 10 && (performance.now() - tap.t) < 450) {
+          if (drawerOpen && drawerRatio > 0.15 && isOutsideDrawerBlankTarget(e.target)) {
+            drawerClosedByOutsideTs = performance.now();
+            setDrawerOpen(false);
+          }
+        }
+      }, { passive: true });
+      window.addEventListener('blur', function () {
+        drawerOutsideTap = null;
+        if (typeof pCamDragging !== 'undefined') pCamDragging = false;
+      });
+
       if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', function () { setDrawerOpen(false); });
       function setDrawerOpen(open) { animateDrawerTo(open); }
 
@@ -8962,7 +9874,7 @@
         clockTimeEl.textContent = hh + ':' + mm;            // 24 小时制 HH:MM（无秒）
         // v1.51：小米车机风格竖排日期（星期 + 月/日），与原“X月X日 星期X”单行样式替换
         if (clockWeekEl) clockWeekEl.textContent = WEEK_CN[d.getDay()];
-        if (clockDayEl) clockDayEl.textContent = (d.getMonth() + 1) + '/' + d.getDate();
+        if (clockDayEl) clockDayEl.textContent = ('0' + (d.getMonth() + 1)).slice(-2) + '/' + ('0' + d.getDate()).slice(-2);
       }
       updateClock();
       setInterval(updateClock, 1000); // 每秒刷新，保证分钟准点切换
@@ -10111,21 +11023,29 @@
       var gearSpeedValEl = document.getElementById('gearSpeedVal');
       // v2.2.4：档位模块只显示档位字母——车机 VCU_RAW_CAR_SPEED 实测为状态量（0/1）而非 km/h 车速，
       //         无法作为速度显示，故取消车速数字与 km/h 单位，仅保留 R / N / D / P
+      var gearSpans = document.querySelectorAll('#gears span');
+      function updateGearCapsule(lab) {
+        if (!gearSpans || !gearSpans.length) return;
+        for (var i = 0; i < gearSpans.length; i++) {
+          gearSpans[i].classList.toggle('selected', !!lab && gearSpans[i].getAttribute('data-g') === lab);
+        }
+      }
+      function resolveGearLabel(s) {
+        if (!s) return null;
+        if (s.ts && (Date.now() - s.ts) > 5000) return null;
+        var g = (s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
+        if (g !== null && !isNaN(g) && GEAR_LABELS[g] !== undefined) return GEAR_LABELS[g];
+        var gs = (s.gearSelection !== null && s.gearSelection !== undefined) ? Number(s.gearSelection) : null;
+        if (gs !== null && !isNaN(gs)) return ({ 4: 'P', 2: 'R', 1: 'N', 8: 'D' })[gs] || null;
+        return null;
+      }
       function updateGearSpeedModule() {
         if (!gearSpeedValEl) return;
         var s = window.__adbSnapshot;
-        var g = (s && s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
-        if (g === null || isNaN(g)) {
-          gearSpeedValEl.textContent = '--';   // 未连 ADB / 车机未上报
-          return;
-        }
-        var lab = GEAR_LABELS[g];
-        if (lab === undefined) {
+        var lab = resolveGearLabel(s);
+        updateGearCapsule(lab);
+        if (!lab) {
           gearSpeedValEl.textContent = '--';
-          if (gearRawLogged !== g) {
-            gearRawLogged = g;
-            console.log('[GEARRAW] 未标定档位原始值 gear=' + g + '（如需显示请在 GEAR_LABELS 补该值对应的字母）');
-          }
           return;
         }
         paintGearSpeed();   // v2.2.25-beta40：档位文本统一由 paintGearSpeed 渲染（D 档显示 SR 车速）
@@ -10534,12 +11454,11 @@
         if (mockPrev) {
           lab = 'D';   // beta44：SR 预览 mock 模拟 D 档行驶（显示 30-120 波动车速 + LCC 徽标 + 轮胎旋转）
         } else {
-          var g = (s && s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
-          if (g === null || isNaN(g)) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
-          lab = GEAR_LABELS[g];
-          if (lab === undefined) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
-          if (lab !== 'D') { gearSpeedValEl.textContent = lab; markSpeedLive(false); return; }   // P / N / R 只显示档位字母
+          lab = resolveGearLabel(s);
+          if (!lab) { updateGearCapsule(null); gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; }
+          if (lab !== 'D') { updateGearCapsule(lab); gearSpeedValEl.textContent = lab; markSpeedLive(false); return; }   // P / N / R 只显示档位字母
         }
+        updateGearCapsule(lab);
         var kmh = srSpeedKmh();
         if (kmh === null) { gearSpeedValEl.textContent = '--'; markSpeedLive(false); return; } // 无车速数据：占位符，不显示 0
         gearSpeedValEl.innerHTML = Math.round(kmh) + '<span class="gsUnit">km/h</span>';
@@ -10552,27 +11471,46 @@
       // v1.65：充电信息模块（续航条下方）——充电功率/电压/电流；数据源 window.__adbSnapshot（obcVolt/obcCur/dccsCurr，AdbClient 已解析推送）；
       // 功率=电压×电流（无独立属性）；无数据分别显示 --kW / --V / --A；仅充电场景（chargeSceneActive）显示
       var chargeInfoModuleEl = document.getElementById('chargeInfoModule');
+      var chargeRangeValEl = document.getElementById('chargeRangeVal');
+      var chargeRemainTxtEl = document.getElementById('chargeRemainTxt');
+      var chargeTypeValEl = document.getElementById('chargeTypeVal');
       var chargePowerValEl = document.getElementById('chargePowerVal');
       var chargeVoltValEl = document.getElementById('chargeVoltVal');
       var chargeCurValEl = document.getElementById('chargeCurVal');
+      var chargeSumuValEl = document.getElementById('chargeSumuVal');
+      var chargeEtaValEl = document.getElementById('chargeEtaVal');
       function updateChargeInfoModule() {
         if (!chargeInfoModuleEl) return;
         if (!chargeSceneActive) { chargeInfoModuleEl.style.display = 'none'; return; }
         chargeInfoModuleEl.style.display = 'flex';
         var s = window.__adbSnapshot;
-        // v1.66：OBC 交流电压直流快充时无值（VCU_OBC_DCVOLT=0.0），>0 才视为有效
         var volt = (s && s.obcVolt !== null && s.obcVolt !== undefined && !isNaN(Number(s.obcVolt)) && Number(s.obcVolt) > 0) ? Number(s.obcVolt) : null;
         var cur = (s && s.obcCur !== null && s.obcCur !== undefined && !isNaN(Number(s.obcCur))) ? Number(s.obcCur) : null;
         var dc = (s && s.dccsCurr !== null && s.dccsCurr !== undefined && !isNaN(Number(s.dccsCurr))) ? Number(s.dccsCurr) : null;
-        // 快充电流兜底：OBC 电流无值/为 0 时取 DCCS 快充电流（VCU_DCCCS_CURR）
-        if (cur === null || cur === 0) {
-          if (dc !== null && dc > 0) cur = dc;
+        if (cur === null || cur === 0) { if (dc !== null && dc > 0) cur = dc; }
+        var sumu = (s && s.dccsSumu !== null && s.dccsSumu !== undefined && !isNaN(Number(s.dccsSumu)) && Number(s.dccsSumu) > 0) ? Number(s.dccsSumu) : null;
+        var powerKw = (volt !== null && cur !== null && cur > 0) ? (volt * cur) / 1000 : ((dc !== null && dc > 0) ? (380 * dc) / 1000 : null);
+        var rng = s ? (rangeMode === 'nedc' ? (s.rangeNedc || s.rangeWltp || s.rangeCur) : (s.rangeWltp || s.rangeCltc || s.rangeCur)) : null;
+        if (chargeRangeValEl) chargeRangeValEl.textContent = (rng !== null && rng !== undefined && isFinite(Number(rng))) ? Number(rng).toFixed(1) : '--';
+        if (chargeTypeValEl) chargeTypeValEl.textContent = (dc !== null && dc > 0) ? '直流充电' : '交流充电';
+        if (chargeVoltValEl) chargeVoltValEl.textContent = (volt !== null) ? volt.toFixed(0) + 'V' : ((dc !== null && dc > 0) ? '直流' : '--V');
+        if (chargeCurValEl) chargeCurValEl.textContent = (cur === null) ? '--A' : cur.toFixed(1) + 'A';
+        if (chargePowerValEl) chargePowerValEl.textContent = (volt !== null && cur !== null && cur > 0) ? ((volt * cur) / 1000).toFixed(1) + 'kW' : (powerKw !== null ? '~' + powerKw.toFixed(1) + 'kW' : '--kW');
+        if (chargeSumuValEl) chargeSumuValEl.textContent = (sumu === null) ? '--kWh' : sumu.toFixed(1) + 'kWh';
+        var soc = (s && s.soc !== null && s.soc !== undefined && !isNaN(Number(s.soc))) ? Number(s.soc) : null;
+        if (soc !== null && soc >= 100) {
+          if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '已充满';
+          if (chargeEtaValEl) chargeEtaValEl.textContent = '';
+        } else if (soc !== null && powerKw !== null && powerKw > 0.3) {
+          var remMin = Math.max(1, Math.round((Math.max(0, 100 - soc) / 100 * 80.9 / powerKw) * 60));
+          var eta = new Date(Date.now() + remMin * 60000);
+          var etaStr = String(eta.getHours()).padStart(2, '0') + ':' + String(eta.getMinutes()).padStart(2, '0');
+          if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '充电剩余 ' + (remMin >= 60 ? Math.floor(remMin / 60) + '小时' + (remMin % 60) + '分钟' : remMin + '分钟');
+          if (chargeEtaValEl) chargeEtaValEl.textContent = '预计 ' + etaStr + ' 结束';
+        } else {
+          if (chargeRemainTxtEl) chargeRemainTxtEl.textContent = '充电中';
+          if (chargeEtaValEl) chargeEtaValEl.textContent = '预计 --:--';
         }
-        // 电压：车机无直流电压属性——直流快充（DCCS 电流>0）明确标识直流，其余无数据显示 --V
-        if (chargeVoltValEl) chargeVoltValEl.textContent = (volt !== null) ? volt.toFixed(1) + ' V' : ((dc !== null && dc > 0) ? '直流' : '--V');
-        if (chargeCurValEl) chargeCurValEl.textContent = (cur === null) ? '--A' : cur.toFixed(1) + ' A';
-        // 功率：需有效电压与电流；无电压无法计算显示 --kW
-        if (chargePowerValEl) chargePowerValEl.textContent = (volt !== null && cur !== null && cur > 0) ? ((volt * cur) / 1000).toFixed(2) + ' kW' : '--kW';
       }
       updateChargeInfoModule(); // 启动时以空快照占位（chargeSceneActive=false → 隐藏）
       // beta54：续航显示标准（NEDC/WLTP）切换——按钮已从设置页迁至车辆状态页主视觉区分段按钮（#vehModeSeg）
@@ -10604,12 +11542,28 @@
 
       // 浮窗联动已移除（v3）：滑出/收起过程中镜头与车模保持原位，OrbitControls 不受影响
 
-      renderer.domElement.addEventListener('pointerdown', resetTimer);
-      renderer.domElement.addEventListener('wheel', resetTimer);
-      renderer.domElement.addEventListener('touchstart', resetTimer, { passive: true });
-      // v1.55：镜头操作开始（拖动/旋转/缩放）→ 若在充电场景则离开（仅镜头操作触发；点按钮/开关等不触发不重置）
+      var pCamDragging = false;
+      var isIdleReturnTween = false;
+      function cancelIdleReturnOnInput() {
+        resetTimer();
+        if (isIdleReturnTween && !chargeSceneActive && !NATIVE) {
+          isIdleReturnTween = false;
+          isTweening = false;
+          controls.enabled = true;
+        }
+      }
+      renderer.domElement.addEventListener('pointerdown', cancelIdleReturnOnInput);
+      renderer.domElement.addEventListener('wheel', cancelIdleReturnOnInput);
+      renderer.domElement.addEventListener('touchstart', cancelIdleReturnOnInput, { passive: true });
+      // 充电场景锁定镜头，不可拖动也不会误触退出充电画面
       controls.addEventListener('start', function () {
-        if (chargeModeOn && chargeSceneActive) leaveChargeScene();
+        pCamDragging = true;
+        resetTimer();
+        if (chargeModeOn && chargeSceneActive) return;
+      });
+      controls.addEventListener('end', function () {
+        pCamDragging = false;
+        resetTimer();
       });
       controls.addEventListener('change', function () {
         if (!isTweening) resetTimer();
@@ -10628,9 +11582,20 @@
         if (chargeModeOn && !chargeSceneActive && chargeLeaveTs > 0 && Date.now() - chargeLeaveTs >= IDLE_MS) {
           enterChargeScene();
         }
-        // beta56：除充电场景外的「5 秒空闲自动归位」已整体取消——
-        //   用户在普通场景（含胎压/门联动结束后）把车模拖到什么角度就停在什么角度，不再被自动拉回默认视角；
-        //   只有切换场景（档位切换 / 三分屏↔七分屏切换）或点设置页「恢复默认归位视角」才会归位。
+        // 暮光版：P 档 5 秒无操作自动平滑回到默认镜头（排除车门/前盖/后备箱打开、充电、设置面板、胎压、车内视角及正在拖动）
+        if (!NATIVE && model && isP && !isTweening && !pCamDragging && !chargeSceneActive && !chargeModeOn
+            && !doorLinkActive && !doorLinkRestoreActive && !doorLinkPriority()
+            && !drawerOpen && !(drawerRatio > 0.02) && !tpmsOn && !tpmsTweenPos
+            && !LENS.inCar && !LENS.anim && !dMapAnim
+            && Date.now() - lastActivity >= IDLE_MS) {
+          var _idleKey = getCaseKey();
+          var _idleP = effectiveCasePos(_idleKey);
+          var _idleT = effectiveCaseTarget(_idleKey);
+          if (_idleP && _idleT && isFinite(_idleP.x) && _idleP.distanceTo(_idleT) >= 1.2
+              && (camera.position.distanceTo(_idleP) > 0.04 || controls.target.distanceTo(_idleT) > 0.04)) {
+            beginTween(true);
+          }
+        }
       }, 250);
 
       // ---------- v2.0.9：应用退出前台后的歌词浮窗开关（默认开；localStorage 持久化 + 同步原生 P7FloatWindow） ----------
@@ -10862,7 +11827,7 @@
       //   BCM_TRUNKAJAR(0x21401c0a) 0=关、2=开
       // 旧逻辑用「与首帧值比较」，一旦属性抖动或解析兜底拿到脏数字就判成开——这正是装上就显示前盖/后备箱打开的原因。
       // 现只认白名单值域，其它数字一律视为未知（返回 null，保持当前展示=关），宁可不显示也不误报打开。
-      // BONNET_READY=false：前盖暂为「止血态」，一律判关。
+      // 前盖信号不可用时不覆盖用户在模型上的手动预览。
       // 原因（2026-11-27 实车抓取 s8_bonnet_open.txt）：
       //   BCM_BONNET(0x21401c29) 打开时 int32Values=[1]，但全程 event count 恒为 1，
       //   关闭时车机不再上报 → dumpsys 的 lastEvent 永远停在 [1] → 只要开过一次，前盖就永久显示「开」。
@@ -10875,7 +11840,7 @@
         if (!isFinite(v)) return null;
         lidBaseRaw[i - 4] = v;
         if (i === 4) {                      // 前盖：开=1（但 lastEvent 粘住，暂不采信）
-          if (!BONNET_READY) return 0;
+          if (!BONNET_READY) return null;
           return (v === 1) ? 1 : 0;         // 只有 1 算开，其余一律关
         }
         if (v === 2) return 1;              // 后尾箱：0=关、2=开
@@ -11667,9 +12632,10 @@
         if (lampMode === 'off' || lampMode === 'on') {
           applyLampMode(lampMode);
         } else {
-          // 随车：首帧无 ADB 数据时先按日行灯观感（贯穿灯亮、其余灭），随后由 syncLamps 接管
-          setLampGroup('strip', true);
-          setLampGroup('low', false);
+          // 随车：首帧无 ADB 数据时先按最近 15 分钟记忆的灯态（默认日行灯观感），随后由 syncLamps 接管
+          loadRecentAutoLamp();
+          setLampGroup('strip', lastKnownLampStrip);
+          setLampGroup('low', lastKnownLampLow);
           setLampGroup('brake', false);
           setLampGroup('misc', true);
           syncLamps();
@@ -11686,6 +12652,64 @@
         console.log('[LAMP] init ready=' + lampReady + ' mode=' + lampMode + ' strip=' + lampRecs.strip.length + ' low=' + lampRecs.low.length +
           ' brake=' + lampRecs.brake.length + ' turnL=' + lampRecs.turnL.length + ' turnR=' + lampRecs.turnR.length + ' misc=' + lampRecs.misc.length);
       }
+      var LAST_AUTO_LAMP_KEY = 'p7showLastAutoLamp';
+      var probedLampState = null;
+      var lampProbeTried = false;
+      var lastKnownLampStrip = true, lastKnownLampLow = false;
+      function loadRecentAutoLamp() {
+        try {
+          var raw = localStorage.getItem(LAST_AUTO_LAMP_KEY);
+          if (!raw) return;
+          var o = JSON.parse(raw);
+          if (o && typeof o.ts === 'number' && (Date.now() - o.ts < 15 * 60 * 1000)) {
+            lastKnownLampStrip = !!o.strip;
+            lastKnownLampLow = !!o.low;
+          }
+        } catch (e) { }
+      }
+      function saveAutoLamp(strip, low) {
+        try {
+          localStorage.setItem(LAST_AUTO_LAMP_KEY, JSON.stringify({ strip: !!strip, low: !!low, ts: Date.now() }));
+        } catch (e) { }
+      }
+      function parseLampProbeVal(s) {
+        if (!s) return null;
+        var m = String(s).match(/(?:int32Values|floatValues)\s*[:=]\s*\[\s*(-?\d+(?:\.\d+)?)/i) || String(s).match(/\bvalue\s*[:=]\s*(-?\d+(?:\.\d+)?)/i);
+        if (!m) return null;
+        var n = Number(m[1]);
+        return isFinite(n) ? n : null;
+      }
+      function probeCarLampsOnce() {
+        if (lampProbeTried || lampMode !== 'auto') return;
+        if (!window.AndroidAdbBridge || typeof window.AndroidAdbBridge.execShell !== 'function') return;
+        lampProbeTried = true;
+        try {
+          var cmd = "sh -c 'L=$(cmd car_service list_properties 2>/dev/null); for P in BCM_LOW_BEAM BCM_FRONT_LIGHT_GROUP_MODE FOG_LIGHTS_SWITCH_XP; do ID=$(echo \"$L\" | grep -w \"$P\" | grep -oE \"0x[0-9a-fA-F]+\" | head -n1); if [ -n \"$ID\" ]; then V=$(cmd car_service get-property-value \"$ID\" 2>/dev/null | tr \"\\n\" \" \"); echo \"P7LAMP:$P:$V\"; fi; done'";
+          var res = window.AndroidAdbBridge.execShell(cmd);
+          var txt = '';
+          if (typeof res === 'string') {
+            try { var jo = JSON.parse(res); txt = (jo && jo.output) ? String(jo.output) : res; } catch (ej) { txt = res; }
+          }
+          var found = null;
+          var lines = txt.split(/\r?\n/);
+          for (var i = 0; i < lines.length; i++) {
+            var ln = lines[i];
+            var mp = ln.match(/^P7LAMP:([A-Z0-9_]+):(.*)$/);
+            if (!mp) continue;
+            var val = parseLampProbeVal(mp[2]);
+            if (val === null) continue;
+            if (!found) found = {};
+            if (mp[1] === 'BCM_LOW_BEAM') found.lowBeam = val;
+            else if (mp[1] === 'BCM_FRONT_LIGHT_GROUP_MODE') found.frontGroup = val;
+            else if (mp[1] === 'FOG_LIGHTS_SWITCH_XP') found.fog = val;
+          }
+          if (found) {
+            probedLampState = found;
+            lastLampKey = null;
+            syncLamps();
+          }
+        } catch (e) { }
+      }
       // 每轮 ADB 快照（500ms）同步一次车灯状态；无数据(null) 的项保持现状，避免误灭灯
       function syncLamps() {
         try {
@@ -11693,16 +12717,37 @@
           if (lampMode !== 'auto') return; // v2.1.7：仅「随车灯光」模式下由车况驱动
           var s = window.__adbSnapshot;
           if (!s) return;
-          var lowBeam = numOrNull(s.lowBeam);
-          var frontGroup = numOrNull(s.frontLightGroup);
-          var fog = numOrNull(s.fog);
+          var liveLow = numOrNull(s.lowBeam);
+          var liveFg = numOrNull(s.frontLightGroup);
+          var liveFog = numOrNull(s.fog);
+          if (probedLampState) {
+            if (liveLow !== null) probedLampState.lowBeam = undefined;
+            if (liveFg !== null) probedLampState.frontGroup = undefined;
+            if (liveFog !== null) probedLampState.fog = undefined;
+          }
+          var lowBeam = (liveLow !== null) ? liveLow : (probedLampState && probedLampState.lowBeam !== undefined ? numOrNull(probedLampState.lowBeam) : null);
+          var frontGroup = (liveFg !== null) ? liveFg : (probedLampState && probedLampState.frontGroup !== undefined ? numOrNull(probedLampState.frontGroup) : null);
+          var fog = (liveFog !== null) ? liveFog : (probedLampState && probedLampState.fog !== undefined ? numOrNull(probedLampState.fog) : null);
           var brkPedal = numOrNull(s.brkPedal);
           var brkSig = numOrNull(s.brakeSig);
           var lt = numOrNull(s.lturn);
           var rt = numOrNull(s.rturn);
-          // 贯穿灯（前后）：前灯组模式 ≥1（位置灯/近光档）或近光开或雾灯开
-          var strip = (frontGroup !== null && frontGroup >= 1) || (lowBeam !== null && lowBeam > 0) || (fog !== null && fog > 0);
-          var low = (lowBeam !== null && lowBeam > 0);
+          var strip, low;
+          if (lowBeam === null && frontGroup === null && fog === null) {
+            // 行驶中重开 App 时 dumpsys lastEvent 尚未触发大灯事件：保持最近已知灯态，并单次主动探测当前值
+            strip = lastKnownLampStrip;
+            low = lastKnownLampLow;
+            if (adbConnected && !lampProbeTried) {
+              setTimeout(probeCarLampsOnce, 900);
+            }
+          } else {
+            // 贯穿灯（前后）：前灯组模式 ≥1（位置灯/近光档）或近光开或雾灯开
+            strip = (frontGroup !== null && frontGroup >= 1) || (lowBeam !== null && lowBeam > 0) || (fog !== null && fog > 0);
+            low = (lowBeam !== null) ? (lowBeam > 0) : (frontGroup !== null ? (frontGroup >= 2) : lastKnownLampLow);
+            lastKnownLampStrip = strip;
+            lastKnownLampLow = low;
+            saveAutoLamp(strip, low);
+          }
           var brake = (brkPedal !== null && brkPedal > 0) || (brkSig !== null && brkSig > 0);
           var tl = (lt !== null && lt > 0);
           var tr = (rt !== null && rt > 0);
@@ -11721,13 +12766,49 @@
         } catch (e) { /* 车灯同步失败不阻塞其它联动 */ }
       }
 
+      function isValidChargingSnap(snapC) {
+        if (!snapC) return false;
+        var chg = (snapC.chargeStatus === null || snapC.chargeStatus === undefined) ? null : Number(snapC.chargeStatus);
+        var dcCur = (snapC.dccsCurr === null || snapC.dccsCurr === undefined) ? null : Number(snapC.dccsCurr);
+        var gun = (snapC.chargeGun === null || snapC.chargeGun === undefined) ? null : Number(snapC.chargeGun);
+        if (gun !== null && gun === 0) return false; // 明确未插枪时不判定为充电，防解锁唤醒瞬间脏值误触
+        var acChg = (chg === 2);
+        var dcChg = (dcCur !== null && dcCur >= 1.5 && (chg === null || chg !== 0 || (gun !== null && gun !== 0)));
+        return acChg || dcChg;
+      }
+      function resetStaleChargeOnWake(reason) {
+        chargeConfirmSince = 0;
+        chargeConfirmSnaps = 0;
+        chargeConfirmLastTs = 0;
+        if (chargeModeOn && !chargeManualOn) {
+          var snapC = window.__adbSnapshot;
+          var now = Date.now();
+          if (!snapC || !snapC.ts || (now - Number(snapC.ts) > 4000) || !isValidChargingSnap(snapC)) {
+            lastCharging = false;
+            lastChargeKey = null;
+            exitChargeMode(false);
+            console.log('[CHARGE] wake reset (' + reason + ') -> exit stale charge scene');
+          }
+        }
+      }
       // v2.2.2：快变量 tick（档位 / 充电 / 车灯）——由 120ms 快 tick 驱动，只读已推送的快照，不做任何 IO
       function tickVehicleFast() {
+        var _nowWall = Date.now();
+        if (lastFastTickWallTs > 0 && (_nowWall - lastFastTickWallTs > 15000)) {
+          resetStaleChargeOnWake('str_wake_' + Math.round((_nowWall - lastFastTickWallTs) / 1000) + 's');
+        }
+        lastFastTickWallTs = _nowWall;
         try {
             var snap = window.__adbSnapshot;
-            if (snap && snap.gear !== null && snap.gear !== undefined) {
-              var pNow = (Number(snap.gear) === 4);
-              lastGearP = pNow; // v1.55：充电按钮/自动进入依赖的最近已知档位
+            var gearLabel = resolveGearLabel(snap);
+            if (gearLabel) {
+              // R/N 沿用驻车构图，充电仍只允许真实 P 档。
+              var pNow = gearLabel !== 'D';
+              if (lastGearP !== (gearLabel === 'P')) {
+                lastGearP = gearLabel === 'P';
+                if (!lastGearP && chargeModeOn) exitChargeMode(false);
+                updateChargeModeBtn();
+              }
               if (lastIsP === null || pNow !== lastIsP) {
                 lastIsP = pNow;
                 console.log('[GEAR] snap gear=' + snap.gear + ' pNow=' + pNow + ' trigger onGearChanged');
@@ -11737,36 +12818,73 @@
           } catch (e2) { /* 档位监控失败不阻塞 */ }
           // v1.55：充电模式监控——P 档 + 充电中 自动进入；断开自动退出；
           //        手动关闭后本次充电会话 suppress 自动进入（重新插拔枪：充电中→断开→再次充电中 或 手动再开 才清除）
-          // v1.66：充电中判定不再只依赖 OBC 充电状态(chargeStatus===2)——直流快充下 OBC 无值(VCU_OBC_DCVOLT=0)，
-          //        增加 DCCS 直流电流(VCU_DCCCS_CURR)>0 识别；状态键合并两者，任一变化即重判
+          // 暮光版防误触：解锁唤醒车机瞬间常有残留充电状态/微弱 DC 噪点，须连续刷新且枪口/电流确认 >=1.8s 才自动进充电场景
           try {
             var snapC = window.__adbSnapshot;
             if (snapC) {
               var chg = (snapC.chargeStatus === null || snapC.chargeStatus === undefined) ? null : Number(snapC.chargeStatus);
-              var dcCur = (snapC.dccsCurr === null || snapC.dccsCurr === undefined) ? null : Number(snapC.dccsCurr);
-              var nowCharging = (chg === 2) || (dcCur !== null && dcCur > 0);
-              var chgKey = (chg === null ? 'n' : chg) + '/' + (nowCharging ? '1' : '0');
-              if (chgKey !== lastChargeKey) {
-                var wasCharging = lastCharging;
-                lastChargeKey = chgKey;
-                lastCharging = nowCharging;
-                lastChargeStatus = chg;
-                if (wasCharging && !nowCharging) {
-                  // 断开充电：自动退出充电模式，并清除 suppress（下次插枪充电可再自动进入）
+              var gun = (snapC.chargeGun === null || snapC.chargeGun === undefined) ? null : Number(snapC.chargeGun);
+              var nowCharging = isValidChargingSnap(snapC);
+              var fresh = !!(snapC.ts && (_nowWall - Number(snapC.ts) < 5000));
+              var chgKey = (chg === null ? 'n' : chg) + '/' + (gun === null ? 'n' : gun) + '/' + (nowCharging ? '1' : '0');
+              if (!nowCharging) {
+                chargeConfirmSince = 0;
+                chargeConfirmSnaps = 0;
+                chargeConfirmLastTs = 0;
+                if (lastCharging || (chargeModeOn && !chargeManualOn && gun === 0)) {
+                  lastCharging = false;
+                  lastChargeKey = chgKey;
+                  lastChargeStatus = chg;
                   chargeSuppressAuto = false;
-                  if (chargeModeOn) exitChargeMode(false);
+                  if (chargeModeOn && !chargeManualOn) exitChargeMode(false);
                   else updateChargeModeBtn();
-                } else if (!wasCharging && nowCharging) {
-                  // 进入充电中（含重新插拔枪）：清除手动关闭的 suppress；P 档则自动进入充电模式
-                  chargeSuppressAuto = false;
-                  if (lastGearP && !chargeModeOn) enterChargeMode(false);
-                  else updateChargeModeBtn();
+                } else if (chgKey !== lastChargeKey) {
+                  lastChargeKey = chgKey;
+                  lastChargeStatus = chg;
                 }
+              } else if (fresh) {
+                var sTs = Number(snapC.ts) || 0;
+                if (chargeConfirmSince === 0) {
+                  chargeConfirmSince = _nowWall;
+                  chargeConfirmSnaps = 1;
+                  chargeConfirmLastTs = sTs;
+                } else if (sTs !== chargeConfirmLastTs) {
+                  chargeConfirmSnaps++;
+                  chargeConfirmLastTs = sTs;
+                }
+                if ((_nowWall - chargeConfirmSince >= CHARGE_ENTER_CONFIRM_MS) && chargeConfirmSnaps >= 2) {
+                  chargeManualOn = false; // 真实持续充电接管，退出/拔枪按自动规则恢复
+                  if (!lastCharging) {
+                    lastCharging = true;
+                    lastChargeKey = chgKey;
+                    lastChargeStatus = chg;
+                    chargeSuppressAuto = false;
+                    if (lastGearP && !chargeModeOn) enterChargeMode(false);
+                    else updateChargeModeBtn();
+                  } else if (chgKey !== lastChargeKey) {
+                    lastChargeKey = chgKey;
+                    lastChargeStatus = chg;
+                  }
+                }
+              } else {
+                // 快照已过期中断：立即清零防抖计数，防止相隔较远的两帧孤立脏数据跨时累加误触
+                chargeConfirmSince = 0;
+                chargeConfirmSnaps = 0;
+                chargeConfirmLastTs = 0;
               }
             }
           } catch (e3) { /* 充电监控失败不阻塞 */ }
           // v2.1.6：车灯联动——贯穿灯/前大灯/刹车灯/转向灯 adb 状态 → 车模灯模组
           try { syncLamps(); } catch (eLamp) { /* 车灯同步失败不阻塞快 tick */ }
+      }
+      if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', function () {
+          if (document.hidden) {
+            lastHiddenWallTs = Date.now();
+          } else if (lastHiddenWallTs > 0 && Date.now() - lastHiddenWallTs > 10000) {
+            resetStaleChargeOnWake('visibility');
+          }
+        });
       }
 
       function pollAdbStatus() {
@@ -11775,7 +12893,11 @@
           if (s && s.ts && s.ts !== lastAdbStatusTs) {
             lastAdbStatusTs = s.ts;
             var connected = !!(s.connected);
+            var wasConn = adbConnected;
             setAdbToggleUI(connected);
+            if (connected && !wasConn) {
+              lampProbeTried = false;
+            }
             if (connected) {
               setAdbStateText('已连接 (' + (s.host || '') + ':' + (s.port || '') + ')');
             } else if (s.error) {
@@ -12278,7 +13400,10 @@
         ['IMU_SCULOCAT_CARSPEED', 'IMU 车速(首字段)', 'km/h', 'float1', 'imuCarSpeed'],
         ['MCU_BATTERY_DATA', '小电瓶数据(bytes)', 'B', 'mcuBytes', 'mcuBatteryLen'],
         ['VCU_DEADBATTERY_FLAG', '小电瓶亏电标志', '', 'int', 'deadBatteryFlag'],
-        ['VCU_BAT_VOLT_LOW', '电压低标志', '', 'int', 'batVoltLow']
+        ['VCU_BAT_VOLT_LOW', '电压低标志', '', 'int', 'batVoltLow'],
+        ['PROP_12V_VOLT', '小电瓶电压(12V)', 'V', 'float1', 'v12'],
+        ['PROP_12V_CURRENT', '小电瓶电流(12V)', 'A', 'float1', 'i12'],
+        ['CAR_BRIDGE_ERR', '12V 桥状态', '', 'text', 'bridgeErr']
       ];
       function viVal(s, key, kind) {
         // 数组类：直接按 snapshot 数组字段输出
@@ -12294,6 +13419,7 @@
           raw = s[key];
         }
         if (raw === null || raw === undefined || raw === '') return '--';
+        if (kind === 'text') return String(raw).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         if (isNaN(Number(raw))) return '--';
         switch (kind) {
           case 'int': return String(Math.round(Number(raw)));
@@ -12333,23 +13459,43 @@
         if (v === null || v === undefined || v === '' || isNaN(Number(v))) return null;
         return Number(v);
       }
-      // 小电瓶状态判定：车机无 12V 电压直读属性（MCU_BATTERY_DATA 仅 bytes 长度），
-      // 故用「低压蓄电池 SOC + 电压低标志 + 亏电标志」三路合成状态，避免凭空造电压数值。
+      // 小电瓶状态判定：优先使用原生 CarBridge 直读的 12V 电压/电流（v12/i12），
+      // 缺省时回退 dumpsys 属性（VCU_EBS_BATT_SOC / VCU_BAT_VOLT_LOW / VCU_DEADBATTERY_FLAG）并给出状态原因。
       function vehAuxInfo(s) {
+        s = s || {};
+        var v12 = vehNum(s.v12);
+        var i12 = vehNum(s.i12);
         var soc = vehNum(s.ebsSoc);
         var low = vehNum(s.batVoltLow);
         var dead = vehNum(s.deadBatteryFlag);
-        var state = '--', cls = 'na', sub = '电量 --';
-        if (soc !== null) sub = '电量 ' + Math.round(soc) + '%';
+        var mcuLen = vehNum(s.mcuBatteryLen);
+        var bridgeErr = s.bridgeErr ? String(s.bridgeErr).trim() : '';
+        var state = '--', cls = 'na', sub = '等待车机上报';
         if (dead !== null && dead !== 0) {
           state = '亏电告警'; cls = 'bad';
         } else if (low !== null && low !== 0) {
-          state = '电压偏低'; cls = 'warn';
-        } else if (soc !== null || (low !== null && low === 0)) {
-          state = '正常'; cls = 'ok';
+          state = (v12 !== null) ? (v12.toFixed(1) + ' V') : '电压偏低';
+          cls = 'warn';
+        } else if (v12 !== null) {
+          state = v12.toFixed(1) + ' V';
+          cls = (v12 < 11.8 || v12 > 15.2) ? 'warn' : 'ok';
+        } else if (soc !== null || (low !== null && low === 0) || (dead !== null && dead === 0)) {
+          state = '正常';
+          cls = (soc !== null && soc < 40) ? 'warn' : 'ok';
         }
-        if (low !== null) sub += (low !== 0 ? ' · 电压低标志：是' : ' · 电压低标志：否');
-        if (dead !== null && dead !== 0) sub += ' · 亏电';
+        var parts = [];
+        if (v12 !== null) parts.push(v12 < 11.8 ? '电压偏低' : (v12 > 15.2 ? '电压偏高' : '电压正常'));
+        if (soc !== null) parts.push('电量 ' + Math.round(soc) + '%');
+        if (i12 !== null) parts.push('电流 ' + (i12 > 0 ? '+' : '') + i12.toFixed(1) + ' A');
+        if (low !== null && v12 === null) parts.push(low !== 0 ? '电压低标志：是' : '电压低标志：否');
+        if (dead !== null && dead !== 0) parts.push('亏电');
+        if (parts.length) {
+          sub = parts.join(' · ');
+        } else if (mcuLen !== null && mcuLen > 0) {
+          sub = '原始报文 ' + Math.round(mcuLen) + ' B';
+        } else if (bridgeErr) {
+          sub = '12V 接口受限';
+        }
         return { state: state, cls: cls, sub: sub };
       }
       function renderVehHero() {
@@ -12547,6 +13693,71 @@
             sizeFreqCanvas();
           }
         } catch (e) { /* 兜底失败不影响车模 */ }
+        var MUSIC_MEM_KEY = 'p7showMusicPlayerOn';
+        var LYRIC_SHOW_MEM_KEY = 'p7showLyricShowOn';
+        window.__p7MusicPlayerOn = true;
+        window.__p7LyricShowOn = true;
+        try { if (localStorage.getItem(MUSIC_MEM_KEY) === '0') window.__p7MusicPlayerOn = false; } catch (eM0) { }
+        try { if (localStorage.getItem(LYRIC_SHOW_MEM_KEY) === '0') window.__p7LyricShowOn = false; } catch (eL0) { }
+        window.__p7IsLyricEnabled = function () {
+          return !!(window.__p7MusicPlayerOn !== false && window.__p7LyricShowOn !== false);
+        };
+        function syncLyricShowState() {
+          var on = !!window.__p7LyricShowOn;
+          if (document.body) document.body.classList.toggle('lyric-off', !on);
+          var lb = document.getElementById('drawerLyricShowBtn');
+          if (lb) {
+            lb.textContent = on ? '歌词显示：开' : '歌词显示：关';
+            lb.classList.toggle('on', on);
+          }
+          if (!window.__p7IsLyricEnabled() && typeof lyricSprite3D !== 'undefined' && lyricSprite3D) {
+            lyricSprite3D.visible = false;
+          }
+        }
+        function syncMusicPlayerState() {
+          var on = !!window.__p7MusicPlayerOn;
+          if (document.body) document.body.classList.toggle('music-off', !on);
+          var mb = document.getElementById('drawerMusicPlayerBtn');
+          if (mb) {
+            mb.textContent = on ? '音乐播放器：开' : '音乐播放器：关';
+            mb.classList.toggle('on', on);
+          }
+          if (!window.__p7IsLyricEnabled() && typeof lyricSprite3D !== 'undefined' && lyricSprite3D) {
+            lyricSprite3D.visible = false;
+          }
+        }
+        var musicBtnEl = document.getElementById('drawerMusicPlayerBtn');
+        if (musicBtnEl) {
+          musicBtnEl.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            window.__p7MusicPlayerOn = !window.__p7MusicPlayerOn;
+            try { localStorage.setItem(MUSIC_MEM_KEY, window.__p7MusicPlayerOn ? '1' : '0'); } catch (eM1) { }
+            syncMusicPlayerState();
+            if (window.__p7IsLyricEnabled()) {
+              if (typeof drawLyricSprite3D === 'function') drawLyricSprite3D();
+              if (typeof setLyricSpritePose === 'function') setLyricSpritePose();
+            }
+            if (typeof updateLyricPanelVisibility === 'function') updateLyricPanelVisibility();
+            resetTimer(); showBtns();
+          });
+        }
+        var lyricShowBtnEl = document.getElementById('drawerLyricShowBtn');
+        if (lyricShowBtnEl) {
+          lyricShowBtnEl.addEventListener('click', function (ev) {
+            if (ev && ev.preventDefault) ev.preventDefault();
+            window.__p7LyricShowOn = !window.__p7LyricShowOn;
+            try { localStorage.setItem(LYRIC_SHOW_MEM_KEY, window.__p7LyricShowOn ? '1' : '0'); } catch (eL1) { }
+            syncLyricShowState();
+            if (window.__p7IsLyricEnabled()) {
+              if (typeof drawLyricSprite3D === 'function') drawLyricSprite3D();
+              if (typeof setLyricSpritePose === 'function') setLyricSpritePose();
+            }
+            if (typeof updateLyricPanelVisibility === 'function') updateLyricPanelVisibility();
+            resetTimer(); showBtns();
+          });
+        }
+        syncMusicPlayerState();
+        syncLyricShowState();
         // 频谱开关：默认开，点击切换 spectrumOn 并更新文案
         var spectrumBtn = document.getElementById('drawerSpectrumBtn');
         if (spectrumBtn) {
@@ -12612,19 +13823,27 @@
         var meta = document.getElementById('songMeta');
         if (!meta) return;
         var vw = window.innerWidth || 0;
-        if (vw < 10) return;                       // 切屏瞬间布局未更新，保持上次值
-        var w = Math.round(meta.getBoundingClientRect().width || meta.offsetWidth || 0);
-        if (!(w > 0)) return;
-        var mmR = minimapVisibleRightPx();
-        var availL = mmR > 4 ? mmR : 0;            // 可用区间左界：小地图右边缘（未开则全屏）
-        var pad = Math.round(Math.min(vw * 0.01, 24));
-        var left = Math.round(availL + (vw - availL - w) / 2);
-        var maxLeft = Math.round(vw - w - pad);
-        if (maxLeft < pad) maxLeft = Math.max(0, Math.round(vw - w));
-        if (left < pad) left = pad;
-        if (left > maxLeft) left = maxLeft;        // 区间比卡片还窄时贴右缘兜底
-        meta.style.left = left + 'px';
-        meta.style.right = 'auto';                 // 原 CSS 为 right:1.5vw，改左定位后必须清掉右锚点
+        var vh = window.innerHeight || 0;
+        if (vw < 10 || vh < 10) return;            // 切屏瞬间布局未更新，保持上次值
+        var mode = (typeof getScreenMode === 'function') ? getScreenMode() : 'full';
+        var edge = Math.round(vw * (mode === '13' ? 0.055 : 0.036));
+        // 计算左下角快捷栏展开时的右边界，保证 1/3 屏展开也不与右下音乐播放器重叠
+        var qeRight = edge;
+        var qeRow = document.getElementById('quickEntryRow');
+        if (qeRow) {
+          var btns = qeRow.querySelectorAll('.quickEntryBtn');
+          var cnt = btns.length || 5;
+          var btnW = btns.length ? Math.round(btns[0].getBoundingClientRect().width || 0) : 0;
+          if (!(btnW > 20)) btnW = Math.round(vh * (mode === '13' ? 0.056 : 0.07));
+          var gap = Math.round(vh * (mode === '13' ? 0.007 : 0.010));
+          qeRight = edge + cnt * btnW + Math.max(0, cnt - 1) * gap;
+        }
+        var baseW = songMetaWidthPx();
+        var maxAvail = Math.max(220, vw - edge - qeRight - 16);
+        var targetW = (mode === '13') ? Math.min(Math.round(vw * 0.46), maxAvail) : Math.min(baseW, maxAvail);
+        meta.style.width = Math.max(220, Math.round(targetW)) + 'px';
+        meta.style.left = 'auto';
+        meta.style.right = edge + 'px';
       }
       window.__syncSongMetaX = syncSongMetaX;
       /* ===================== v2.2.25-beta48 ②：右上角入口收纳（状态持久化） ===================== */
@@ -13145,6 +14364,7 @@
           lyricSphereState = { R: _fg.R, cx: _fg.cx, cy: _fg.cy, cz: _fg.cz, vMin: _fg.vMin, vMax: _fg.vMax, angH: _angH, angV: _angV, s: _fg.s };
           var _cosV = Math.cos(_angV);
           lyricSprite3D.position.set(_fg.cx - _fg.R * _cosV * Math.sin(_angH), _fg.cy + _fg.R * Math.sin(_angV), _fg.cz - _fg.R * _cosV * Math.cos(_angH));
+          clampLyricFollowInView();
           return;
         }
         var b = getVisibleBounds(model);   // beta36 r6：稳定车身基准盒（不受 adasPad/车门影响）
@@ -13178,6 +14398,36 @@
         lyricFollowGeom = { R: R, cx: c.x, cy: c.y, cz: c.z, vMin: vMin, vMax: vMax, s: s, gearP: isP, custAngH: lyCust ? lyCust.angH : null, custAngV: lyCust ? lyCust.angV : null }; // v35：刷新几何缓存
         var cosV = Math.cos(angV);
         lyricSprite3D.position.set(c.x - R * cosV * Math.sin(angH), c.y + R * Math.sin(angV), c.z - R * cosV * Math.cos(angH));
+        clampLyricFollowInView();
+      }
+      function clampLyricFollowInView() {
+        if (lyricCamLock || lyricDragging) return;
+        if (typeof getScreenMode !== 'function' || getScreenMode() === '13') return;
+        if (typeof lyricSpriteScreenInfo !== 'function' || !lyricSprite3D || !camera) return;
+        var r = lyricSpriteScreenInfo();
+        if (!r) return;
+        var iw = r.iw, ih = r.ih;
+        var f = (lyric3DTextFrac > 0.12 && lyric3DTextFrac <= 0.945) ? lyric3DTextFrac : 0.80;
+        var tf = (lyric3DTopFrac > 0.02 && lyric3DTopFrac < 0.4) ? lyric3DTopFrac : 0.09;
+        var textLeft = r.cx - f * r.halfW;
+        var textRight = r.cx + f * r.halfW;
+        var textTop = r.cy - r.halfH + tf * 2 * r.halfH;
+        var textBottom = r.cy + r.halfH;
+        var tgt = lyricTargetLayout();
+        var minX = 24, maxX = iw - 24, minY = Math.max(24, tgt.top), maxY = ih - 120;
+        var dx = 0, dy = 0;
+        if (textRight > maxX) dx = maxX - textRight;
+        else if (textLeft < minX) dx = minX - textLeft;
+        if (textTop < minY) dy = minY - textTop;
+        else if (textBottom > maxY) dy = maxY - textBottom;
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          var lxAdd = Math.abs(r.proj0) > 1e-6 ? (dx * 2 / iw) * r.depth / r.proj0 : 0;
+          var lyAdd = Math.abs(r.proj5) > 1e-6 ? (-dy * 2 / ih) * r.depth / r.proj5 : 0;
+          var off = lyricCamLockTmp().set(lxAdd, lyAdd, 0).applyQuaternion(camera.quaternion);
+          lyricSprite3D.position.x += off.x;
+          lyricSprite3D.position.y += off.y;
+          lyricSprite3D.position.z += off.z;
+        }
       }
       // v38：每帧跟随——开启歌词跟随视角时，相机旋转/缩放过程中歌词实时保持与相机-车模中心连线水平夹角 150°
       function updateLyricFollowPose() {
@@ -13193,6 +14443,7 @@
         st.angH = angH;
         var cosV = Math.cos(st.angV);
         lyricSprite3D.position.set(st.cx - st.R * cosV * Math.sin(st.angH), st.cy + st.R * Math.sin(st.angV), st.cz - st.R * cosV * Math.cos(st.angH));
+        clampLyricFollowInView();
       }
       // ===== v2.2.25-beta40：歌词相机锁定模式（第三态：3D 车后歌词 / 固定歌词 / 相机锁定歌词）=====
       // 设计：歌词位置不再由「绕车球面 angH/angV」决定，而由「相机本地坐标系固定偏移」决定——
@@ -13561,9 +14812,14 @@
         } catch (eSt) { sb = 0; }
         if (!(sb > 0)) sb = ih * 0.088;
         var topBase = Math.round(sb + Math.max(8, ih * 0.012));
-        var btn = lyricBtnMetrics();
-        var topBtn = btn.ok ? Math.round((btn.top + btn.bottom) / 2) : topBase;
-        var rightBtn = btn.ok ? btn.left : Math.round(iw - Math.max(24, iw * 0.02));
+        var topRightY = topBase;
+        try {
+          var rmElL = document.getElementById('rangeModule');
+          var rmRL = rmElL ? rmElL.getBoundingClientRect() : null;
+          if (rmRL && rmRL.height > 8 && rmRL.top > 10 && rmRL.top < ih * 0.35) topRightY = Math.round(rmRL.top);
+        } catch (eRmLyr) { }
+        var right7 = Math.round(iw - Math.max(28, iw * 0.025));
+        var rightFull = Math.round(iw - Math.max(48, iw * 0.04));
         /* beta40 r2：三分屏歌词模块上边缘对齐时速模块下边缘（gearSpeedWrap，缺失回退 rangeModule） */
         var speedBottom = 0;
         try {
@@ -13573,13 +14829,13 @@
         } catch (eSp) { speedBottom = 0; }
         if (!(speedBottom > 0)) speedBottom = topBase;
         return {
-          top: topBtn,
-          top7: topBtn,
-          right7: rightBtn,
+          top: topRightY,
+          top7: topRightY,
+          right7: right7,
           top13: speedBottom,
-          rightFull: Math.round(iw - iw * 0.0625),
-          rightMargin: Math.round(iw * 0.0625),
-          btn: btn.ok ? [btn.left, btn.top, btn.right, btn.bottom] : null
+          rightFull: rightFull,
+          rightMargin: Math.round(iw - rightFull),
+          btn: null
         };
       }
       window.__p7LyricInfo = function () {
@@ -13734,7 +14990,7 @@
         // v7：3D Sprite 车后歌词层（字体为 v4 原尺寸的 40%，位置抬高）；超长单句按 canvas 宽度自动换行
         if (!lyricCtx3D || !lyricSprite3D) return;
         // beta27：固定歌词模式与 3D 车后歌词层互斥——固定模式下不绘制任何文字，并隐藏精灵
-        if (lyricFixedMode) { lyricSprite3D.visible = false; return; }
+        if (lyricFixedMode || (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled())) { lyricSprite3D.visible = false; return; }
         var ctx = lyricCtx3D;
         var W = LYRIC_CANVAS_W, H = LYRIC_CANVAS_H;
         var skyIsDaylight = (currentSkyKey === 'daylight'); // v1.39：daylight 灰字无阴影，其他场景维持现状
@@ -14336,6 +15592,11 @@
        *  （历史行为 v6：改回 3D Sprite 车后歌词层，DOM 固定层停用，保留结构便于回退） */
       function updateLyricPanelVisibility() {
         if (!lyricPanel) return;
+        if (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled()) {
+          lyricPanel.classList.remove('fixedMode');
+          lyricPanel.style.display = 'none';
+          return;
+        }
         if (lyricFixedMode) {
           if (lyricPanel.style.display !== 'block' || !lyricPanel.classList.contains('fixedMode')) {
             lyricPanel.classList.add('fixedMode');
@@ -14438,6 +15699,7 @@
       // v2.2.4 遗留常量：仅 __p7Wheel.fixed() 调试钩子使用，正式链路已不再引用（速度源为 SR）
       var WHEEL_FIXED_KPH = 3.0;
       var WHEEL_SPIN_SIGN = 1;            // 若实车转向与轮向相反，改为 -1
+      var wheelGearSign = 1;              // D/N/P 前向=1，R 倒档=-1
       var WHEEL_SPIN_DEBUG = false;       // 车速变化日志（默认关；实车排查时改 true）
       var WHEEL_VISUAL_RPS_MAX = 0;        // 视觉转速上限（转/秒，0 = 不限制，严格按真实车速；高速频闪时可按需下调）
       // 新模型把转动动画加在轮胎节点（wheel.Ft.L* / wheel_lf.child*_mesh）上，
@@ -14555,15 +15817,48 @@
       }
       function syncWheelSpin() {
         if (wheelSimLocked) return; // 模拟车速锁定中（调试钩子 setKph 后不被真实数据覆盖）
+        var isMock = false;
+        try { isMock = !!(window.__SR && typeof window.__SR.getSource === 'function' && window.__SR.getSource() === 'mock'); } catch (eMk) { isMock = false; }
+        var s = window.__adbSnapshot;
+        var g = (s && s.gear !== null && s.gear !== undefined) ? Number(s.gear) : null;
+        wheelGearSign = (!isMock && g === 3) ? -1 : 1; // R 档倒转，其余正转
+        // SR mock 预览绕过 P 档/静止互锁，让轮胎与光点随模拟车速联动
+        if (isMock) {
+          var vMock = readSrSpeedKph();
+          if (vMock !== null) wheelTargetKph = vMock;
+          return;
+        }
+        // P 档（4）、N 档（2）或明确静止时强制归零，避免切 P 档时轮子继续空转
+        if (s && (g === 4 || g === 2 || Number(s.carStationary) === 1)) {
+          wheelTargetKph = 0;
+          return;
+        }
         var v = readSrSpeedKph();
-        if (v === null) return;     // v2.2.25-beta47：SR 缺失/断流 → 保持上一帧目标（不回落仪表速度、不清零抖动）
+        if (v === null) {
+          // SR 未开启或断流时，回退实车 IMU 车速或调试台模拟车速（m/s → km/h），与流动光源保持同一车速源
+          var fresh = !!(s && s.ts && (Date.now() - Number(s.ts) < 4000));
+          if (fresh) {
+            if (s.imuCarSpeed !== null && s.imuCarSpeed !== undefined && s.imuCarSpeed !== '' && isFinite(Number(s.imuCarSpeed))) {
+              var imu = Number(s.imuCarSpeed);
+              v = (imu >= 0 && imu <= 300) ? imu : 0;
+            } else if (s.speed !== null && s.speed !== undefined && s.speed !== '' && isFinite(Number(s.speed))) {
+              var spMs = Number(s.speed);
+              v = (spMs >= 0 && spMs <= 85) ? (spMs * 3.6) : 0;
+            } else {
+              v = 0;
+            }
+          } else {
+            v = 0;
+          }
+        }
         if (WHEEL_SPIN_DEBUG && Math.abs(v - wheelTargetKph) > 0.5) {
-          console.log('WHEELSPIN sr=' + v.toFixed(2) + ' kph');
+          console.log('WHEELSPIN v=' + v.toFixed(2) + ' kph');
         }
         wheelTargetKph = v;
       }
       function wheelTick(now) {
         if (!wheelSpinNodes.length) return;
+        syncWheelSpin();
         if (!wheelLastT) { wheelLastT = now; return; }
         var dt = (now - wheelLastT) / 1000;
         wheelLastT = now;
@@ -14583,7 +15878,7 @@
           _rps = WHEEL_VISUAL_RPS_MAX;
           _omega = _rps * Math.PI * 2;
         }
-        wheelPhase += WHEEL_SPIN_SIGN * _omega * dt;
+        wheelPhase += WHEEL_SPIN_SIGN * wheelGearSign * _omega * dt;
         if (wheelPhase > 1e6 || wheelPhase < -1e6) wheelPhase %= Math.PI * 2;
         _wheelQ.setFromAxisAngle(WHEEL_AXIS_X, wheelPhase);
         _wheelQInv.setFromAxisAngle(WHEEL_AXIS_X, -wheelPhase); // v2.2.3-beta6：左右轮转向不同的轮取反相位
@@ -14739,12 +16034,18 @@
         if (winAnimRunning) winTick(performance.now()); // v57：推进车窗升降幅度缓动
         wheelTick(performance.now()); // v2.2.4：按车速推进车轮滚动动画（无模型/静止时内部直接返回）
         dMapTick(); // v2.x：D档地图过渡动画逐帧推进（NATIVE 原生相机 / Three.js 相机双路径）
-        drawFreq();
-        pollLyricData();      // 轮询原生推送的歌词数据（内容变化才处理）
-        updateLyricHighlight(); // 按本地时钟推进高亮当前行
-        updateLyricPanelVisibility(); // 横竖屏切换兜底（旋转未触发 resize 时）
-        updateLyricFollowPose(); // v34：歌词跟随镜头视角每帧刷新（开关开启时）
-        updateLyricCamLockPose(); // v2.2.25-beta40：相机锁定模式每帧刷新（镜头旋转/推拉/长焦/视野偏移下保持屏幕位置与尺寸恒定）
+        if (window.__p7MusicPlayerOn !== false) {
+          drawFreq();
+        }
+        if (window.__p7IsLyricEnabled && !window.__p7IsLyricEnabled()) {
+          if (typeof lyricSprite3D !== 'undefined' && lyricSprite3D) lyricSprite3D.visible = false;
+        } else {
+          pollLyricData();      // 轮询原生推送的歌词数据（内容变化才处理）
+          updateLyricHighlight(); // 按本地时钟推进高亮当前行
+          updateLyricPanelVisibility(); // 横竖屏切换兜底（旋转未触发 resize 时）
+          updateLyricFollowPose(); // v34：歌词跟随镜头视角每帧刷新（开关开启时）
+          updateLyricCamLockPose(); // v2.2.25-beta40：相机锁定模式每帧刷新（镜头旋转/推拉/长焦/视野偏移下保持屏幕位置与尺寸恒定）
+        }
         // 实时按当前宽高比/分屏模式选择归位方案：状态（竖屏/横屏/三分屏/七分屏/全屏）变化时立即重算默认视角目标
         // （窗口尺寸变化本身走 onResize；此处在未触发 resize 的旋转/切屏场景下兜底）
         var portraitNow = window.innerHeight > window.innerWidth;
@@ -14798,28 +16099,48 @@
           // beta14：胎压视角运镜过渡优先——进入胎压机位 / 退出回原视角快照，目标由 toggleTpms 写入并已做数值校验
           hP = tpmsTweenPos;
           hT = tpmsTweenTarget;
+        } else if (chargeSceneActive) {
+          // v1.55：充电场景激活时目标固定为充电正左侧镜头（优先于车门联动，防止充电中开门劫持镜头）
+          hP = chargeHomePos;
+          hT = chargeHomeTarget;
         } else if (doorLinkRestoreActive) {
           hP = doorLinkRestorePos;
           hT = doorLinkRestoreTarget;
         } else if (doorLinkActive) {
           hP = doorLinkPos;
           hT = doorLinkTarget;
-        } else if (chargeSceneActive) {
-          // v1.55：充电场景激活时目标固定为充电正左侧镜头
-          hP = chargeHomePos;
-          hT = chargeHomeTarget;
+        } else if (drawerOpen && isP && !doorLinkActive && drawerCamPos[curKey]) {
+          hP = drawerCamPos[curKey];
+          hT = drawerCamTarget[curKey];
         } else {
           // beta44：归位目标优先用该场景记忆视角（caseCustom*），无记忆用代码默认机位；
           //   且 isTweening=false 时不写相机，用户拖到什么角度就保持什么角度（不再有 5 秒自动归位）
           hP = effectiveCasePos(curKey);
           hT = effectiveCaseTarget(curKey);
         }
+        // Keep the 60 Hz easing rate when frames are dropped.
+        var _twAlpha = 1 - Math.pow(0.92, (_frameDelta || 16.67) / 16.67);
         if (isTweening) {
           // v33：目标防御——hP/hT 必须为有效向量，否则立即结束缓动，杜绝 NaN/undefined 锁死 controls
-          if (hP && hT && isFinite(hP.x) && isFinite(hP.y) && isFinite(hP.z) && isFinite(hT.x) && isFinite(hT.y) && isFinite(hT.z)) {
+          if (hP && hT && isFinite(hP.x) && isFinite(hP.y) && isFinite(hP.z) && isFinite(hT.x) && isFinite(hT.y) && isFinite(hT.z) && hP.distanceTo(hT) >= 1.2 && hP.y >= 0.15) {
             if (!tweenLogged) { tweenLogged = true; console.log('[CASE] tween running target=' + hP.x.toFixed(2) + ',' + hP.y.toFixed(2) + ',' + hP.z.toFixed(2) + ' cam=' + camera.position.x.toFixed(2) + ',' + camera.position.y.toFixed(2) + ',' + camera.position.z.toFixed(2)); }
-            camera.position.lerp(hP, 0.06);
-            controls.target.lerp(hT, 0.06);
+            if (!window._twCurOff) {
+              window._twCurOff = new THREE.Vector3(); window._twTgtOff = new THREE.Vector3();
+              window._twCurSph = new THREE.Spherical(); window._twTgtSph = new THREE.Spherical();
+            }
+            window._twCurOff.copy(camera.position).sub(controls.target);
+            window._twTgtOff.copy(hP).sub(hT);
+            window._twCurSph.setFromVector3(window._twCurOff);
+            window._twTgtSph.setFromVector3(window._twTgtOff);
+            var _dTheta = window._twTgtSph.theta - window._twCurSph.theta;
+            while (_dTheta > Math.PI) _dTheta -= Math.PI * 2;
+            while (_dTheta < -Math.PI) _dTheta += Math.PI * 2;
+            window._twCurSph.radius += (window._twTgtSph.radius - window._twCurSph.radius) * _twAlpha;
+            window._twCurSph.phi    += (window._twTgtSph.phi    - window._twCurSph.phi)    * _twAlpha;
+            window._twCurSph.theta  += _dTheta * _twAlpha;
+            controls.target.lerp(hT, _twAlpha);
+            window._twCurOff.setFromSpherical(window._twCurSph);
+            camera.position.copy(controls.target).add(window._twCurOff);
             camera.lookAt(controls.target);
             if (camera.position.distanceTo(hP) < 0.02 && controls.target.distanceTo(hT) < 0.02 || performance.now() - tweenStartTs > 3000) { // v31：3s 超时强制结束，防 NaN 目标永不收敛锁死 controls
               camera.position.copy(hP);
@@ -14827,7 +16148,8 @@
               camera.lookAt(controls.target);
               controls.update();
               isTweening = false;
-              controls.enabled = true;
+              isIdleReturnTween = false;
+              controls.enabled = !chargeSceneActive;
               resetTimer();
               if (doorLinkRestoreActive) doorLinkRestoreActive = false; // v48：门全关恢复缓动到达目标后清除标志，恢复正常归位
               tpmsTweenPos = null; tpmsTweenTarget = null; // beta14：胎压运镜到达（含 3s 超时强制到达）后清空目标，避免后续归位被拉回胎压机位
@@ -14835,7 +16157,8 @@
             }
           } else {
             isTweening = false;
-            controls.enabled = true;
+            isIdleReturnTween = false;
+            controls.enabled = !chargeSceneActive;
             tpmsTweenPos = null; tpmsTweenTarget = null; // beta14：目标无效时一并清空胎压运镜目标，防止残留
             if (tweenLogged) console.log('[CASE] tween abort invalid target');
             else { tweenLogged = true; console.log('[CASE] tween abort invalid target key=' + curKey + ' hasPos=' + !!(hP && isFinite(hP.x)) + ' hasTgt=' + !!(hT && isFinite(hT.x))); }
@@ -14844,7 +16167,24 @@
           lensTick(); // 车内外切换过渡（相机位置/朝向/zoom 三路插值）
         } else if (LENS.inCar) {
           lensApplyCarCamera(); // 车内：相机固定在座舱点，仅朝向可变，禁止缩放放大
+        } else if (chargeSceneActive) {
+          controls.enabled = false;
         } else {
+          // 车底/原点卡死自愈：非车内/非充电/非动画态下，若相机距离过近(<0.85m)或掉入车底(y<0.18m)，自动回默认视角并解锁拖动
+          if (!NATIVE && model && !dMapAnim && !tpmsCameraOwned()) {
+            var _camDistNow = camera.position.distanceTo(controls.target);
+            if (!isFinite(_camDistNow) || _camDistNow < 0.85 || camera.position.y < 0.18) {
+              console.warn('[CAM_HEAL] abnormal camera pose pos=' + camera.position.toArray().map(function (n) { return (+n).toFixed(2); }).join(',') + ' dist=' + _camDistNow.toFixed(2) + ' -> recover ' + curKey);
+              computeAllCasePoses();
+              var _hp = caseDefaultPos[curKey], _ht = caseDefaultTarget[curKey];
+              if (_hp && _ht && _hp.distanceTo(_ht) >= 1.2) {
+                camera.position.copy(_hp);
+                controls.target.copy(_ht);
+                camera.lookAt(controls.target);
+                controls.enabled = true;
+              }
+            }
+          }
           controls.update();
         }
         // 浮窗展开/收起动画推进（JS 驱动，逐帧联动 3D）
@@ -14857,12 +16197,71 @@
           applyDrawerTransform();
         }
         applyDrawerCamShift(); // v2.2.25-beta26：抽屉比例/分屏模式/视口变化后逐帧对齐视野中心（内部有变化短路）
+        // 暮光构图偏移：按 drawerRatio 连续混合常规构图与设置面板专属构图，实现无跳变丝滑过渡
+        if (!LENS.inCar && !LENS.anim && !tpmsCameraOwned() && innerWidth && innerHeight && (drawerRatio < 0.02 || (isP && !chargeSceneActive))) {
+          var _narrow = camera.aspect < 1.1;
+          var _dr = Math.max(0, Math.min(1, drawerRatio || 0));
+          var _mmShift = minimapCamShiftPx();
+          var _pMode = getScreenMode();
+          var _pKey = 'P' + (_pMode === 'full' ? 'Full' : _pMode);
+          var _dCfg = DRAWER_CAM_PRESETS[_pKey] || DRAWER_CAM_PRESETS.P7;
+          var _openDx = _dCfg.offX * innerWidth, _openDy = _dCfg.offY * innerHeight;
+          var _tDx = 0, _tDy = 0;
+          if (chargeSceneActive) {
+            _tDx = 0; // 水平居中
+            _tDy = (_narrow ? -0.07 : -0.10) * innerHeight; // 略微下移，避开左上角充电信息
+          } else if (doorLinkActive && doorLinkPrio === 'bonnet') {
+            // 前机盖打开时保持左前微俯视，略微右移下沉避开左上角时间；打开设置时同步平滑右移避让抽屉
+            var _bDx = (_narrow ? -0.035 : -0.128) * innerWidth - _mmShift;
+            var _bDy = (_narrow ? -0.12 : -0.06) * innerHeight;
+            _tDx = _bDx + (_openDx - _bDx) * _dr;
+            _tDy = _bDy + (_openDy - _bDy) * _dr;
+          } else if (doorLinkActive && doorLinkPrio === 'trunk') {
+            // 后备箱打开时使用三屏专属构图偏移；打开设置时同步平滑右移避让抽屉
+            var _trCfg = TRUNK_CAM_PRESETS[_pKey] || TRUNK_CAM_PRESETS.P7;
+            var _trDx = _trCfg.offX * innerWidth - _mmShift;
+            var _trDy = _trCfg.offY * innerHeight;
+            _tDx = _trDx + (_openDx - _trDx) * _dr;
+            _tDy = _trDy + (_openDy - _trDy) * _dr;
+          } else if (isP && doorLinkActive) {
+            // 车门打开时打开设置同样平滑右移避让抽屉
+            var _dlDx = -_mmShift;
+            _tDx = _dlDx + (_openDx - _dlDx) * _dr;
+            _tDy = _openDy * _dr;
+          } else if (isP && !doorLinkActive) {
+            var _pOff = PARKED_OFF[_pKey] || PARKED_OFF.P7;
+            // 打开设置时完全过渡到设置面板专属镜头参数，不再叠加小地图右移，避免车身滑出右边缘
+            var _baseDx = _pOff.x * innerWidth - _mmShift, _baseDy = _pOff.y * innerHeight;
+            _tDx = _baseDx + (_openDx - _baseDx) * _dr;
+            _tDy = _baseDy + (_openDy - _baseDy) * _dr;
+          } else {
+            _tDx = -_mmShift * (1 - _dr);
+          }
+          if (window._p7OffX === undefined) { window._p7OffX = _tDx; window._p7OffY = _tDy; }
+          window._p7OffX += (_tDx - window._p7OffX) * _twAlpha;
+          window._p7OffY += (_tDy - window._p7OffY) * _twAlpha;
+          if (Math.abs(_tDx - window._p7OffX) < 0.25) window._p7OffX = _tDx;
+          if (Math.abs(_tDy - window._p7OffY) < 0.25) window._p7OffY = _tDy;
+          camera.setViewOffset(innerWidth, innerHeight, window._p7OffX, window._p7OffY, innerWidth, innerHeight);
+        }
         // 浮窗联动已移除（v3）：不移动相机与车模，OrbitControls 保持自由
         if (NATIVE && nativePump) pumpNativeView(); // v2.2.3-beta2：原生相机逐帧逼近目标机位
         // v2.2.6-beta2：SR 3D 贴地图层逐帧刷新。图层挂在 scene 内、与车模共用同一 camera，
         // 因此分屏/全屏/默认机位/手势旋转缩放/归位缓动都自动跟随；SR 关闭时 root.visible=false，
         // Three 在 projectObject 阶段直接跳过整棵子树（零 draw call、零顶点计算）。
         try { if (window.__SR3D) window.__SR3D.tick(_nowTs); } catch (eSR) { if (window.console) console.error('[SR3D_ERR] ' + (eSR && eSR.message)); }
+        var _hDt = Math.min(0.5, Math.max(0.001, (_frameDelta || 16.7) / 1000));
+        if (typeof tickTpmsFade === 'function') tickTpmsFade(_hDt);
+        var _srMockOn = (typeof srMockPreviewActive === 'function' && srMockPreviewActive());
+        var _drvOn = !isP || _srMockOn;
+        var _drvKph = 0;
+        if (_drvOn && !chargeSceneActive) {
+          var _wKph = (typeof wheelShownKph === 'number' && isFinite(wheelShownKph)) ? wheelShownKph : 0;
+          if (_wKph >= WHEEL_SPIN_DEADZONE) _drvKph = _wKph;
+        }
+        if (typeof setHorizonDriving === 'function') setHorizonDriving(_drvOn, _drvKph);
+        if (typeof tickSkyLightTrans === 'function') tickSkyLightTrans(_hDt);
+        if (typeof updateHorizonFrame === 'function') updateHorizonFrame(camera, _hDt);
         renderFrame(); // beta15：Bloom 光晕走 composer，其余情况等价 renderer.render(scene, camera)
         } catch (err) {
           if (window.console) console.error('[ANIMATE_ERR] ' + (err && err.message) + ' STACK=' + (err && err.stack ? err.stack.split('\n').slice(0, 8).join(' | ') : ''));
@@ -14908,7 +16307,7 @@
         if (!ck || !rm) return false;
         var rb = rm.getBoundingClientRect();
         if (!rb || rb.height < 1 || rb.bottom <= 0) return false;
-        var want = Math.ceil(rb.bottom) + 1;
+        var want = Math.ceil(rb.bottom) + Math.round(Math.max(14, window.innerHeight * 0.022));
         var cur = parseFloat(ck.style.top);
         if (force || !isFinite(cur) || Math.abs(cur - want) > 0.4) {
           ck.style.top = Math.max(0, want) + 'px';
@@ -14955,6 +16354,7 @@
           }
         } catch (e) { /* 异常保持兜底 */ }
         var sbCss = sbPx / dpr; // 状态栏偏移转 CSS px
+        try { document.documentElement.style.setProperty('--safe-top', Math.round(sbCss) + 'px'); } catch (eST) { }
         function vwPx(v) { return (v / 100) * stdW; } // 七分屏标准宽下 vw→px
         var topW = (mode === '13') ? iw : stdW; // v39：三分屏纵向间距按当前视口宽（原 CSS vw 比例，收紧红绿灯/导航/续航模块间距），其余模式七分屏标准宽
         var topPx = function (baseVw) { return (baseVw / 100 * topW + sbCss) + 'px'; };
@@ -15163,7 +16563,7 @@
           var sk0 = LDB_SCENES[si];
           stByScene[sk0] = sceneDef(sk0);
           touByScene[sk0] = {};
-          for (var tk in DEF) touByScene[sk0][tk] = 1; // v2.4：默认值即生效值
+          for (var tk in DEF) { if (tk !== 'exposure' && tk !== 'carEnv' && tk !== 'carRough' && tk !== 'carMetal') touByScene[sk0][tk] = 1; } // 暮光版：曝光与车漆/轮毂质感由 PAINT_SKY_TUNES 接管，不让旧调试默认值覆盖
         }
         var st = {}, touched = {};
         function curSceneKey() {
@@ -19747,7 +21147,7 @@
             '#mmStage.mm-on{display:block;pointer-events:auto;}',
             // v2.2.18-mmbig：取消不透明绿/深色实底，改为完全透明；仅靠遮罩做四边向中心的渐变淡出
             '#mmCard{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;cursor:pointer;',
-            '  background:transparent;background-image:none;opacity:0;transform:translate3d(0,0,0);border-radius:0;',
+            '  background:transparent;background-image:none;opacity:0;transform:translate3d(0,0,0);border-radius:18px;',
             '  border:0;outline:0;box-shadow:none;filter:none;',
             '  transition:transform .42s cubic-bezier(.22,.61,.36,1),opacity .34s ease;will-change:transform,opacity;',
             '  -webkit-tap-highlight-color:transparent;}',
@@ -19755,15 +21155,6 @@
             // 左右各 1/6 由卡片的 overflow:hidden 裁掉，只保留中间 2/3；裁切后可见宽 = 卡片宽
             '#mmCard img{display:block;position:absolute;left:-25%;top:0;width:150%;height:100%;',
             '  max-width:none;object-fit:cover;visibility:hidden;}',
-            // 遮罩改挂到 #mmCard：横向 + 纵向两条线性渐变按 intersect 合成做四边向内淡出，
-            // 边界即裁切后的实际可见边缘（左右淡出落在裁剪后的左右边，不再落在被裁掉的部分）
-            '#mmCard{-webkit-mask-image:linear-gradient(to right,rgba(0,0,0,0) 0%,rgba(0,0,0,1) 14%,rgba(0,0,0,1) 86%,rgba(0,0,0,0) 100%),',
-            '    linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,1) 14%,rgba(0,0,0,1) 86%,rgba(0,0,0,0) 100%);',
-            '  -webkit-mask-composite:source-in;',
-            '  mask-image:linear-gradient(to right,rgba(0,0,0,0) 0%,rgba(0,0,0,1) 14%,rgba(0,0,0,1) 86%,rgba(0,0,0,0) 100%),',
-            '    linear-gradient(to bottom,rgba(0,0,0,0) 0%,rgba(0,0,0,1) 14%,rgba(0,0,0,1) 86%,rgba(0,0,0,0) 100%);',
-            '  mask-composite:intersect;}',
-            // v2.2.21-mmcrop：::after 顶部高光彻底取消，底板纯透明，无任何可见底/描边/阴影
             '#mmCard::after{content:none;display:none;background:none;box-shadow:none;}',
             '#mmHint{position:absolute;left:0;right:0;bottom:12%;text-align:center;',
             '  font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-size:12px;letter-spacing:.08em;',
@@ -19898,45 +21289,74 @@
             var f = modeFactor(m);
             var want = Math.round(base * f);
 
-            // 垂直起点 = 时间日期模块底边（紧接其下方）；拿不到几何时按屏幕比例兜底
-            var top = 0;
-            if (elClock) {
-              var cr = elClock.getBoundingClientRect();
-              if (cr && cr.bottom > 0) top = Math.round(cr.bottom);
+            // 左缘与 #rangeModule / #navCard 对齐；导航卡片开启时紧贴导航卡下方 gapY（与头像到档位间距一致），否则贴时钟下方
+            function mmGapY(vhNow) {
+              var g = Math.max(16, Math.round(vhNow * 0.018));
+              try {
+                var rm = document.getElementById('rangeModule');
+                if (rm) {
+                  var rr = rm.getBoundingClientRect();
+                  var avBottom = 16 + 64;
+                  if (rr && rr.top > avBottom + 6 && rr.top < avBottom + 44) g = Math.round(rr.top - avBottom);
+                }
+              } catch (eG) { }
+              return Math.max(14, Math.min(28, g));
             }
-            var gap = Math.max(2, Math.round(vh * 0.006));
-            top += gap;
+            window.__p7MmGapY = mmGapY;
+            var gapY = mmGapY(vh);
+            var mmLeft = 28;
+            try {
+              var rmEl = document.getElementById('rangeModule');
+              var rmR = rmEl ? rmEl.getBoundingClientRect() : null;
+              if (rmR && rmR.left > 4 && rmR.left < vw * 0.25) mmLeft = Math.round(rmR.left);
+            } catch (eRmMm) { }
+
+            var top = 0;
+            var navOn = !!(document.body && document.body.classList.contains('nav-card-on'));
+            if (navOn) {
+              try {
+                var nEl = document.getElementById('navCard');
+                var nR = nEl ? nEl.getBoundingClientRect() : null;
+                if (nR && nR.bottom > 20) top = Math.round(nR.bottom + gapY);
+              } catch (eNc) { }
+            }
+            if (!(top > 0) && elClock) {
+              var cr = elClock.getBoundingClientRect();
+              if (cr && cr.bottom > 0) top = Math.round(cr.bottom + gapY);
+            }
             if (!(top > 0)) top = Math.round(vh * 0.42);
 
-            var reserve = Math.max(6, Math.round(vh * 0.02));   // 底部安全留白
-            var maxH = Math.round(vh - top - reserve);
-            var maxW = Math.round(vw);                          // 左缘贴 0，横向可用 = 整屏宽
-            // v2.2.21-mmcrop：imgSide = 缩放后的完整画面边长（= 上一版边长 × 1.5）；
-            // 可见宽 = imgSide × 2/3，故 imgSide 上限取 maxW × 1.5（可见宽不超过整屏宽）
+            var qeTop = vh;
+            try {
+              var qeEl = document.getElementById('quickEntryRow');
+              var qeR = qeEl ? qeEl.getBoundingClientRect() : null;
+              if (qeR && qeR.top > top + 80) qeTop = qeR.top;
+            } catch (eQe) { }
+            var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - gapY));
+            var maxW = Math.max(200, Math.round(vw - mmLeft * 2));
             var maxImgSide = Math.round(maxW * 1.5);
             var imgSide = Math.min(want, maxImgSide);
             if (maxH > 0 && imgSide > maxH) imgSide = maxH;
             if (imgSide < 64) imgSide = Math.max(64, Math.min(want, maxImgSide, maxH > 0 ? maxH : 64));
             if (imgSide > maxImgSide) imgSide = maxImgSide;
             if (imgSide < 24) imgSide = 24;
-            var visW = Math.round(imgSide * 2 / 3);             // 横向裁掉左右各 1/6，只保留中间 2/3
+            var visW = Math.min(maxW, Math.round(imgSide * 2 / 3)); // 裁切后可见宽，与 #navCard 保持同宽
             if (top + imgSide > vh) top = Math.max(0, vh - imgSide);
 
             state.side = imgSide;
             state.visW = visW;
+            state.left = mmLeft;
             window.__P7_MINI_VISW = visW;   // v2.2.25-beta40：导航卡长度对齐小地图可见宽度
             // beta36：地图显示中 → 上报窗口宽度，镜头中心按 1/3 右移（关闭时不上报，由 setEnabled 清零）
-            try { if (state.on && window.__setMinimapCamShift) window.__setMinimapCamShift(visW); } catch (e) { }
+            try { if (state.on && window.__setMinimapCamShift) window.__setMinimapCamShift(visW + mmLeft); } catch (e) { }
             state.base = base;
             state.factor = f;
             state.mode = m;
-            // 舞台宽 = 可见宽且 left=0：等价于把画面整体向左平移自身宽度的 1/6，
-            // 裁切后的画面左边与屏幕左边缘贴齐、不留空隙
             elStage.style.width = visW + 'px';
             elStage.style.height = imgSide + 'px';
-            elStage.style.left = '0px';
+            elStage.style.left = mmLeft + 'px';
             elStage.style.top = Math.round(top) + 'px';
-            if (elCard) elCard.style.borderRadius = '0px';   // v2.2.20-mmsq：直角矩形，不再圆角
+            if (elCard) elCard.style.borderRadius = '18px';
             if (elHint) elHint.style.fontSize = Math.max(11, Math.round(visW * 0.042)) + 'px';
             return true;
           }
@@ -19963,15 +21383,20 @@
             var r = state.r;
             if (!isFinite(r)) r = 0;
             var w = Number(state.visW || 0);
+            var padL = Number(state.left || 0);
             elCard.style.transition = 'none';
-            elCard.style.transform = 'translate3d(' + (-(1 - r) * w) + 'px,0,0)';
+            elCard.style.transform = 'translate3d(' + (-(1 - r) * (w + padL + 12)) + 'px,0,0)';
             elCard.style.opacity = String(Math.max(0, Math.min(1, r)));
           }
 
           function pushCamRatio(r) {
+            window.__p7MinimapRatio = r;
             try { if (window.__setMinimapCamRatio) window.__setMinimapCamRatio(r); } catch (e) { }
-            // beta48：小地图滑入/滑出 460ms 内每帧重算音控卡片横向居中（避让区间随可见宽度变化）
+            // beta48：小地图滑入/滑出 460ms 内每帧重算音控卡片横向居中；导航卡仅在起止帧校正，避免逐帧回流与闪烁抽搐
             try { if (window.__syncSongMetaX) window.__syncSongMetaX(); } catch (e) { }
+            try {
+              if ((r <= 0 || r >= 1) && window.__navCard && window.__navCard.layout) window.__navCard.layout();
+            } catch (e) { }
           }
 
           function stopStageAnim() {
@@ -20206,6 +21631,7 @@
               hookApi();
               // beta38：先量出目标几何（此处会上报宽度；此时滑入进度仍为 0，镜头保持不动）
               measure();
+              try { if (window.__navCard && window.__navCard.layout) window.__navCard.layout(); } catch (e) { }
               try { if (window.__syncSongMetaX) window.__syncSongMetaX(); } catch (e) { }   // beta48：开启即接管避让
               if (!(state.r > 0)) { state.r = 0; }
               stagePaint();
@@ -20218,6 +21644,7 @@
             } else {
               stopPoll();
               state.p = 0;
+              try { if (window.__navCard && window.__navCard.layout) window.__navCard.layout(); } catch (e) { }
               try { if (window.__syncSongMetaX) window.__syncSongMetaX(); } catch (e) { }   // beta48：滑出过程逐帧跟随（pushCamRatio 里还会再同步）
               if (elClock) { elClock.style.transform = 'none'; elClock.style.opacity = ''; elClock.style.pointerEvents = ''; }
               if (elCard) elCard.style.pointerEvents = 'none';
@@ -20324,6 +21751,38 @@
               show: function (which) { if (state.on) setPage(which === 'map' ? 'map' : 'clock', true); return state.page; },
               openMap: function () { openSystemMap(); },
               layout: function () { return measure(); },
+              targetWidth: function () {
+                try {
+                  var vw = window.innerWidth, vh = Math.max(window.innerHeight, 1);
+                  var base = 0, bar = document.getElementById('rangeBar');
+                  if (bar) { var bb = bar.getBoundingClientRect(); base = Math.round(bb.width) || Math.round(bb.height); }
+                  if (elClock) { var cwr = elClock.getBoundingClientRect(); if (cwr && cwr.width > 0) base = Math.max(base, Math.round(cwr.width)); }
+                  if (!base || base < 8) base = Math.round(vw * 0.20);
+                  var m = screenModeNow(), want = Math.round(base * modeFactor(m));
+                  var mmLeft = 28;
+                  var rmEl = document.getElementById('rangeModule');
+                  if (rmEl) { var rmR = rmEl.getBoundingClientRect(); if (rmR && rmR.left > 4 && rmR.left < vw * 0.25) mmLeft = Math.round(rmR.left); }
+                  var g = (typeof window.__p7MmGapY === 'function') ? window.__p7MmGapY(vh) : Math.max(16, Math.round(vh * 0.018));
+                  var top = 0;
+                  if (document.body && document.body.classList.contains('nav-card-on')) {
+                    var nEl = document.getElementById('navCard');
+                    if (nEl) { var nR = nEl.getBoundingClientRect(); if (nR && nR.bottom > 20) top = Math.round(nR.bottom + g); }
+                  }
+                  if (!(top > 0) && elClock) { var cr = elClock.getBoundingClientRect(); if (cr && cr.bottom > 0) top = Math.round(cr.bottom + g); }
+                  if (!(top > 0)) top = Math.round(vh * 0.42);
+                  var qeTop = vh, qeEl = document.getElementById('quickEntryRow');
+                  if (qeEl) { var qeR = qeEl.getBoundingClientRect(); if (qeR && qeR.top > top + 80) qeTop = qeR.top; }
+                  var maxH = Math.round(Math.min(vh - top - Math.max(12, vh * 0.02), qeTop - top - g));
+                  var maxW = Math.max(200, Math.round(vw - mmLeft * 2));
+                  var maxImgSide = Math.round(maxW * 1.5);
+                  var imgSide = Math.min(want, maxImgSide);
+                  if (maxH > 0 && imgSide > maxH) imgSide = maxH;
+                  if (imgSide < 64) imgSide = Math.max(64, Math.min(want, maxImgSide, maxH > 0 ? maxH : 64));
+                  if (imgSide > maxImgSide) imgSide = maxImgSide;
+                  if (imgSide < 24) imgSide = 24;
+                  return Math.min(maxW, Math.round(imgSide * 2 / 3));
+                } catch (eTW) { return 0; }
+              },
               // v2.2.22-mmhttp：取帧网络诊断（deliver=http/js、http url、seq、失败次数、推送年龄）
               net: function () {
                 return {
@@ -20881,6 +22340,7 @@
 
   function setPrecip(kind) {
     var next = (kind === 'rain' || kind === 'snow') ? kind : 'clear';
+    if (typeof setHorizonWeather === 'function') setHorizonWeather(next);
     if (next === 'clear') {
       if (precipKind !== 'clear' || (wxCanvas && wxCanvas.style.display !== 'none')) {
         dropPrecip();
@@ -20931,6 +22391,15 @@
   function stepPrecip(now) {
     if (!precipObj || !precipSpd || precipKind === 'clear') return;
     if (!wxCtx) return;
+    if (document.body && document.body.classList.contains('charge-scene')) {
+      if (wxCanvas && wxCanvas.style.display !== 'none') {
+        if (wxW > 0 && wxH > 0) wxCtx.clearRect(0, 0, wxW, wxH);
+        wxCanvas.style.display = 'none';
+      }
+      lastStepAt = now;
+      return;
+    }
+    if (wxCanvas && wxCanvas.style.display === 'none') wxCanvas.style.display = 'block';
     var dt = lastStepAt ? (now - lastStepAt) / 1000 : 0.016;
     lastStepAt = now;
     if (!(dt > 0)) dt = 0.016;
@@ -21313,12 +22782,17 @@
       var el = {};
       function q(id) { return document.getElementById(id); }
 
-      /* 高德 AMapNaviIconType 兜底表：NavSource 已给出 turn，这里仅在只有 maneuver 的演示/旧数据时使用 */
+      /* 高德 AMapNaviIconType 兜底表：覆盖常规转向、匝道/主辅路/高架分叉及环岛出口 */
       var MANEUVER_KIND = {
-        2: 'LEFT', 3: 'RIGHT', 4: 'SLIGHT_LEFT', 5: 'SLIGHT_RIGHT', 6: 'HARD_LEFT', 7: 'HARD_RIGHT',
-        8: 'UTURN', 9: 'STRAIGHT', 10: 'VIA', 11: 'ENTRY_RING', 12: 'LEAVE_RING', 15: 'ARRIVE',
-        19: 'UTURN_RIGHT', 20: 'STRAIGHT'
+        1: 'STRAIGHT', 2: 'LEFT', 3: 'RIGHT', 4: 'SLIGHT_LEFT', 5: 'SLIGHT_RIGHT',
+        6: 'HARD_LEFT', 7: 'HARD_RIGHT', 8: 'UTURN', 9: 'STRAIGHT', 10: 'VIA',
+        11: 'ENTRY_RING', 12: 'LEAVE_RING', 13: 'STRAIGHT', 14: 'STRAIGHT', 15: 'ARRIVE',
+        16: 'STRAIGHT', 17: 'ENTRY_RING', 18: 'LEAVE_RING', 19: 'UTURN_RIGHT', 20: 'STRAIGHT',
+        21: 'SLIGHT_LEFT', 22: 'SLIGHT_RIGHT', 23: 'LEFT', 24: 'RIGHT',
+        25: 'SLIGHT_LEFT', 26: 'SLIGHT_RIGHT', 27: 'STRAIGHT', 28: 'STRAIGHT',
+        65: 'SLIGHT_LEFT', 66: 'SLIGHT_RIGHT', 67: 'LEFT', 68: 'RIGHT'
       };
+      var lastValidKind = '';
 
       /* 转向矢量图标：圆头粗路径 + 实心三角箭头（与原生导航卡片同语义：直行 / 左右转 / 斜向 / 掉头 / 环岛 / 到达 / 途经） */
       function turnSvg(kind, cls) {
@@ -21369,15 +22843,41 @@
         el.arw.setAttribute('data-k', k);
         el.arw.innerHTML = k ? turnSvg(k, 'arwIn') : '';
       }
+      function kindFromText(txt) {
+        if (!txt) return '';
+        var s = String(txt);
+        if (s.indexOf('掉头') >= 0 || s.indexOf('UTURN') >= 0) return 'UTURN';
+        if (s.indexOf('出环岛') >= 0 || s.indexOf('离开环岛') >= 0 || s.indexOf('LEAVE_RING') >= 0) return 'LEAVE_RING';
+        if (s.indexOf('环岛') >= 0 || s.indexOf('ENTRY_RING') >= 0) return 'ENTRY_RING';
+        if (s.indexOf('到达') >= 0 || s.indexOf('目的地') >= 0 || s.indexOf('ARRIVE') >= 0) return 'ARRIVE';
+        if (s.indexOf('右后') >= 0 || s.indexOf('HARD_RIGHT') >= 0) return 'HARD_RIGHT';
+        if (s.indexOf('左后') >= 0 || s.indexOf('HARD_LEFT') >= 0) return 'HARD_LEFT';
+        if (s.indexOf('右前') >= 0 || s.indexOf('靠右') >= 0 || s.indexOf('右出口') >= 0 || s.indexOf('SLIGHT_RIGHT') >= 0) return 'SLIGHT_RIGHT';
+        if (s.indexOf('左前') >= 0 || s.indexOf('靠左') >= 0 || s.indexOf('左出口') >= 0 || s.indexOf('SLIGHT_LEFT') >= 0) return 'SLIGHT_LEFT';
+        if (s.indexOf('右转') >= 0 || s.indexOf('向右') >= 0 || s === 'RIGHT') return 'RIGHT';
+        if (s.indexOf('左转') >= 0 || s.indexOf('向左') >= 0 || s === 'LEFT') return 'LEFT';
+        if (s.indexOf('直行') >= 0 || s.indexOf('顺行') >= 0 || s.indexOf('继续') >= 0 || s.indexOf('STRAIGHT') >= 0) return 'STRAIGHT';
+        return '';
+      }
+      var VALID_TURN_KINDS = {
+        LEFT: 1, RIGHT: 1, SLIGHT_LEFT: 1, SLIGHT_RIGHT: 1, HARD_LEFT: 1, HARD_RIGHT: 1,
+        UTURN: 1, UTURN_RIGHT: 1, STRAIGHT: 1, VIA: 1, ENTRY_RING: 1, LEAVE_RING: 1, ARRIVE: 1
+      };
       function kindOf(j) {
-        if (j && j.turn) return String(j.turn);
+        if (j && j.turn) {
+          var jt = String(j.turn).trim().toUpperCase();
+          if (VALID_TURN_KINDS[jt]) return jt;
+        }
         var mv = Number(j && j.maneuver);
-        return MANEUVER_KIND[mv] || '';
+        if (isFinite(mv) && MANEUVER_KIND[mv]) return MANEUVER_KIND[mv];
+        var t = (j && (j.turnName || j.turnIcon)) ? kindFromText(j.turnName || j.turnIcon) : '';
+        return t || '';
       }
 
       function cache() {
         el.card = q('navCard'); el.clock = q('clock');
         el.arw = q('navArw');
+        el.distRow = q('navDistRow'); el.mainTxt = q('navMainTxt');
         el.segV = q('navSegVal'); el.segU = q('navSegUnit'); el.road = q('navRoad');
         el.timeVal = q('navTimeVal'); el.distVal = q('navDistVal'); el.arrRangeVal = q('navArrRangeVal');
         el.rangeItem = q('navRangeItem'); el.meta = q('navMeta');
@@ -21406,29 +22906,86 @@
           if (rbBottom > 0) top = Math.round(rbBottom + gap);
         } catch (eR) { /* 取不到续航模块就用 clock 底边兜底 */ }
         if (top < 0) top = 0;
-        var left = 0, w = 0;
+        var is13 = !!(document.body && document.body.classList.contains('split-13')) || (vw / Math.max(vh, 1) < 1.1);
+        var nhRaw = Math.max(118, Math.round(r.height * 1.06));
+        // 暮光版：与左上 #rangeModule / 头像左缘齐平；开关小地图时按 __p7MinimapRatio (0..1) 逐帧插值尺寸，平滑过渡不生硬跳变
+        var rmLeft = 28;
         try {
-          var st = document.getElementById('mmStage');
-          var sr = st ? st.getBoundingClientRect() : null;
-          if (sr && sr.width >= 8 && sr.height >= 8) {
-            left = Math.round(sr.left); w = Math.round(sr.width);
-            if (left < 0) left = 0;
-          }
-        } catch (eS) { /* 小地图未启用时走下面兜底宽度 */ }
-        if (!(w >= 8)) {
-          var mv = Number(window.__P7_MINI_VISW || 0);
-          if (!(mv > 0)) mv = vw * 0.30;
-          w = Math.round(Math.max(vw * 0.20, Math.min(mv, vw * 0.94)));
+          var rmEl = document.getElementById('rangeModule');
+          var rmR = rmEl ? rmEl.getBoundingClientRect() : null;
+          if (rmR && rmR.left > 4 && rmR.left < vw * 0.25) rmLeft = Math.round(rmR.left);
+        } catch (eRmL) { }
+        var baseLeft = rmLeft;
+        var maxW = Math.max(240, vw - baseLeft * 2);
+        var mmOpen = false;
+        try {
+          var mvSt = (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.state === 'function') ? window.__MINIMAP_VIEW.state() : null;
+          mmOpen = !!(mvSt && mvSt.on);
+        } catch (eMv) { mmOpen = false; }
+
+        var targetMapW = 0;
+        if (mmOpen) {
+          try {
+            var st = document.getElementById('mmStage');
+            var sw = st ? parseFloat(st.style.width) : 0;
+            if (isFinite(sw) && sw >= 240) targetMapW = Math.round(sw);
+          } catch (eSw) { }
         }
-        if (!(w >= 8)) w = Math.round(vw * 0.30);
-        var nh = Math.max(118, Math.round(r.height * 1.06));
-        el.card.style.left = left + 'px';
+        if (!(targetMapW >= 240)) {
+          try {
+            if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.targetWidth === 'function') {
+              var tw = Number(window.__MINIMAP_VIEW.targetWidth());
+              if (isFinite(tw) && tw >= 240) targetMapW = Math.round(tw);
+            }
+          } catch (eTw) { }
+        }
+
+        var idealW = Math.round(Math.max(410, nhRaw * 2.02));
+        // 1/3 屏：未开地图时宽度直接与开地图后的宽度一致，不再过宽
+        var baseW = is13
+          ? Math.min(maxW, Math.max(240, targetMapW || Math.round(vw * 0.43)))
+          : Math.round(Math.min(maxW, Math.max(idealW, vw * 0.28)));
+        var mapW = Math.min(maxW, Math.max(240, targetMapW || baseW));
+
+        // 开关地图期间保持卡片高度与 --nh 恒定，消除上下跳动与字号闪烁抽搐
+        var refW = Math.min(baseW, mapW);
+        var nh = Math.min(nhRaw, Math.max(118, Math.round(refW / 1.88)));
+        var left = baseLeft;
+        var w = mmOpen ? mapW : baseW;
+        var prevW = parseFloat(el.card.style.width) || w;
+        el.card.style.left = left.toFixed(1) + 'px';
         el.card.style.top = top + 'px';
-        el.card.style.width = w + 'px';
-        el.card.style.height = nh + 'px';
-        el.card.style.setProperty('--nh', nh + 'px');
+        el.card.style.width = w.toFixed(1) + 'px';
+        el.card.style.height = nh.toFixed(1) + 'px';
+        el.card.style.setProperty('--nh', nh.toFixed(1) + 'px');
+        fitNavDist();
         fitNavMeta();
         alignRangeBar();
+        if (w > prevW + 2) {
+          if (el._settleTimer) clearTimeout(el._settleTimer);
+          el._settleTimer = setTimeout(function () {
+            el._settleTimer = null;
+            fitNavDist();
+            fitNavMeta();
+          }, 440);
+        }
+        // 导航卡开启且小地图展开时，保持小地图紧贴导航卡正下方 gapY 处（与头像到档位间距一致）
+        try {
+          if (!el._syncingMm && document.body && document.body.classList.contains('nav-card-on')) {
+            var st2 = document.getElementById('mmStage');
+            if (st2 && st2.classList.contains('mm-on')) {
+              var sr2 = st2.getBoundingClientRect();
+              var gapY = (typeof window.__p7MmGapY === 'function') ? window.__p7MmGapY(vh) : Math.max(16, Math.round(vh * 0.018));
+              var wantTop = Math.round(top + nh + gapY);
+              if (sr2 && (Math.abs(sr2.top - wantTop) > 2 || Math.abs(sr2.left - left) > 2)) {
+                if (window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.layout === 'function') {
+                  el._syncingMm = true;
+                  try { window.__MINIMAP_VIEW.layout(); } finally { el._syncingMm = false; }
+                }
+              }
+            }
+          }
+        } catch (eMmSync) { el._syncingMm = false; }
         // beta49：导航卡布局/显隐后同步校正时钟顶边，避免导航卡切换后时钟压到电量条
         try { if (window.__p7SyncClockTop) window.__p7SyncClockTop(); } catch (eSCN) { }
       }
@@ -21457,13 +23014,25 @@
           var minLeft = Math.max(4, cr.left + pad);
           if (baseLeft + dx < minLeft) dx = minLeft - baseLeft;
         }
-        var wStr = targetW.toFixed(2) + 'px';
-        if (bar.style.width !== wStr) bar.style.width = wStr;
-        mod.style.transform = (cardOn && Math.abs(dx) > 0.3) ? ('translateX(' + dx.toFixed(2) + 'px)') : '';
+        // 暮光版：保持 #rangeModule 始终与 --edge 左对齐，避免 1/3 屏导航时被横向平移撞到左上头像
+        mod.style.transform = '';
       }
       window.__p7AlignRangeBar = alignRangeBar;
       /* beta36 r8：底部三项小字两级自适应——放不下先切 metaCompact 紧凑排版（三分屏窗宽 275px 时字号仍可保持 ~18.6px），
          仍溢出再按实际 scrollWidth 等比微缩，保证「剩余时间/距离/到达里程」尽量大且永远不溢出、不挤到主行。 */
+      function fitNavDist() {
+        if (!el.distRow || !el.mainTxt || !el.segV || !el.segU) return;
+        el.segV.style.fontSize = '';
+        el.segU.style.fontSize = '';
+        var avail = el.mainTxt.clientWidth;
+        var need = el.distRow.scrollWidth;
+        if (!(avail > 40) || !(need > avail - 1)) return;
+        var ratio = Math.max(0.52, ((avail - 2) / need) * 0.98);
+        var curV = parseFloat(window.getComputedStyle(el.segV).fontSize) || 44;
+        var curU = parseFloat(window.getComputedStyle(el.segU).fontSize) || 22;
+        el.segV.style.fontSize = Math.max(18, curV * ratio).toFixed(1) + 'px';
+        el.segU.style.fontSize = Math.max(12, curU * ratio).toFixed(1) + 'px';
+      }
       function fitNavMeta() {
         if (!el.meta) return;
         el.card.classList.remove('metaCompact');
@@ -21525,11 +23094,24 @@
           if (window.__p7SyncClockTop) window.__p7SyncClockTop(true);
           requestAnimationFrame(function () { try { if (window.__p7SyncClockTop) window.__p7SyncClockTop(); } catch (eSCN0) { } });
         } catch (eSCN1) { }
-        if (!show) { navStartDist = -1; layout(); return; }
+        if (!show) {
+          navStartDist = -1;
+          lastValidKind = '';
+          layout();
+          try {
+            var stOff = document.getElementById('mmStage');
+            if (stOff && stOff.classList.contains('mm-on') && window.__MINIMAP_VIEW && typeof window.__MINIMAP_VIEW.layout === 'function') {
+              window.__MINIMAP_VIEW.layout();
+            }
+          } catch (eMmOff) { }
+          return;
+        }
 
         /* 主行：下一个路口方向图标 + 距离 + 路名 */
         if (j.guide) {
-          paintArrow(kindOf(j));
+          var kNow = kindOf(j);
+          if (kNow) lastValidKind = kNow;
+          paintArrow(kNow || lastValidKind || 'STRAIGHT');
           var gd = guideDistText(Number(j.segment));
           setVal(el.segV, gd[0]);
           setVal(el.segU, gd[1]);
@@ -21601,7 +23183,8 @@
       setInterval(function () {
         if (document.body && document.body.classList.contains('nav-card-on')) layout();
       }, 700);
-      window.addEventListener('resize', layout);
+      function onNavResize() { layout(); requestAnimationFrame(layout); setTimeout(layout, 120); }
+      window.addEventListener('resize', onNavResize);
     })();
   </script>
 
